@@ -1,0 +1,33 @@
+# AGENTS.md
+
+## Escopo
+Pipeline de dados de cartas Pokémon (coleção BLK, SV: Black Bolt, groupId 24325)
+como ativo de coleção: coleta diária no TCGCSV, PTAX e CDI do Banco Central,
+gravação no data lake da turma (RustFS/S3), silver em Parquet, gold no DuckDB
+e dashboard em Streamlit.
+
+## Comandos permitidos
+- Ler e escrever arquivos neste repositório.
+- Rodar `pytest`, `python`, `pip` dentro do `.venv`.
+- Ler o data lake da turma. Gravar apenas no prefixo da coleção 24325.
+- `git add`, `git commit` e `git status`. Nunca `git push --force`.
+
+## Política de segredos
+- Credenciais (inclusive a chave do RustFS da turma) ficam só no `.env`,
+  que está no `.gitignore`.
+- Nunca colocar segredo em código, README, docs, logs, testes ou prompts.
+- Se um segredo aparecer em algum arquivo, parar e avisar antes de commitar.
+
+## Regras de dados
+- Objetos em `raw/` nunca são sobrescritos nem apagados.
+- Nunca inventar ou interpolar dado de um dia sem coleta: o dia fica como lacuna.
+- Preço ausente é nulo, nunca zero.
+- A silver segue o contrato comum da turma (nomes e tipos das colunas).
+
+## Gates de cada etapa
+Persona, objetivos, spec, plan, tasks e só depois código. Cada etapa é
+revisada pelo aluno antes de seguir para a próxima.
+
+## Convenção de commits
+`tipo(T-xx): descrição [RF-yy]`, uma coisa por commit.
+Exemplo: `feat(T-05): gravador do raw recusa sobrescrita [RF-02]`

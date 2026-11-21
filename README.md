@@ -1,2 +1,3 @@
-# Data-Collection-and-Storage
-Repositório da máteria Data Collection and Storage do curso de Engenharia de Dados
+# Data Collection and Storage: Cartas Pokémon como ativo de coleção
+
+Coleção escolhida: **BLK, SV: Black Bolt** (`groupId` 24325), lançada em 18/07/2025.
