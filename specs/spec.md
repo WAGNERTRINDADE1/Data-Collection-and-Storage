@@ -24,9 +24,9 @@
 
 ### RF-04 — Impedir sobrescrita e duplicação do raw
 
-**Descrição:** Não sobrescrever nem apagar objetos em `raw/`; repetir uma coleta não pode substituir objetos nem duplicar dados.
+**Descrição:** Não sobrescrever nem apagar objetos em `raw/`, exceto pela correção estrita de PTAX definida em RF-13; repetir uma coleta não pode substituir outros objetos nem duplicar dados.
 **Origem:** `AGENTS.md`; `docs/enunciado.md`.
-**Dado** objetos de D já gravados, **Quando** a coleta é repetida e comandos comparam hash/ETag antes e depois e contam objetos por chave, **Então** os hashes/ETags permanecem iguais e há um objeto por chave.
+**Dado** objetos de D já gravados, **Quando** a coleta é repetida e comandos comparam hash/ETag antes e depois e contam objetos por chave, **Então** os hashes/ETags permanecem iguais e há um objeto por chave, exceto na correção autorizada por RF-13.
 
 ### RF-05 — Preservar lacunas e preços ausentes
 
@@ -92,6 +92,12 @@
 **Descrição:** Coletar uma vez ao dia, após a atualização do TCGCSV (por volta de 20h UTC). Em caso de falha, repetir com espera crescente, sem fixar tentativas ou intervalos não especificados.
 **Origem:** `docs/enunciado.md` e orientação desta revisão.
 **Dado** agendamento e falha simulada, **Quando** comandos/logs são verificados, **Então** há uma execução diária após 20h UTC e tentativas com esperas crescentes.
+
+### RF-13 — Corrigir resposta PTAX vazia no raw
+
+**Descrição:** Permitir a correção de `cotacao.json` somente em `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json` quando o objeto existente tem `"value": []` e a nova resposta PTAX para a mesma data contém boletins. Substituir o objeto na mesma chave e registrar no log os hashes antigo e novo. Nenhuma outra chave pode ser substituída.
+**Origem:** ADR-003; regra do projeto de corrigir erro gravando novamente na mesma chave.
+**Dado** que o `cotacao.json` PTAX dessa data já existe com `"value": []` e uma nova resposta da fonte contém boletins, **Quando** a correção é gravada, **Então** o conteúdo da mesma chave é atualizado, os hashes antigo e novo são registrados no log e todos os demais objetos raw permanecem imutáveis.
 
 ## Requisitos não funcionais
 

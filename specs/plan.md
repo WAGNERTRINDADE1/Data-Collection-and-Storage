@@ -2,13 +2,13 @@
 
 ## Tecnologias e bibliotecas
 
-- **Python no `.venv` existente.** Executa coleta, validação e transformação sem criar outro ambiente. (RF-01–RF-12)
+- **Python no `.venv` existente.** Executa coleta, validação e transformação sem criar outro ambiente. (RF-01–RF-13)
 - **requests.** Acessa TCGCSV e APIs do Banco Central, com cabeçalhos, pausa, timeout e resposta HTTP verificáveis. (RF-01, RF-02, RF-12)
-- **boto3.** Acessa o armazenamento compatível com S3 para leitura, escrita e verificação de chaves. (RF-03, RF-04, RF-11, RNF-03)
+- **boto3.** Acessa o armazenamento compatível com S3 para leitura, escrita, correção permitida da PTAX e verificação de chaves. (RF-03, RF-04, RF-11, RF-13, RNF-03)
 - **Pydantic.** Valida os modelos da silver e direciona registros inválidos à quarentena com motivo. (RF-06–RF-09, RNF-01)
 - **PyArrow.** Escreve tabelas tipadas em Parquet nos caminhos contratados. (RF-06–RF-08, RF-11, RNF-01)
 - **python-dotenv.** Carrega `.env` apenas no ambiente local; em automação, credenciais entram por variáveis de ambiente protegidas. (RNF-02)
-- **pytest.** Exercita clientes, contrato, quarentena, idempotência do raw e transformação silver. (RF-01–RF-12, RNF-01–RNF-03)
+- **pytest.** Exercita clientes, contrato, quarentena, idempotência/correção restrita do raw e transformação silver. (RF-01–RF-13, RNF-01–RNF-03)
 
 ## Estrutura proposta
 
@@ -36,7 +36,7 @@ Separar acesso às fontes, persistência raw, validação e transformação perm
 2. Consultar grupos/coleções, produtos e preços POR no TCGCSV, aplicar `User-Agent` próprio, esperar ao menos 100 ms entre requisições e respeitar o limite diário da spec.
 3. Consultar a PTAX do dia, preservando todos os boletins no raw; consultar CDI numa janela de dias, pois a taxa diária só é publicada na manhã seguinte.
 4. Gravar as respostas originais, sem reserialização, nas chaves `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/groups.json`, `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/products.json`, `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/prices.json`, `raw/bcb_ptax/group_id=24587/data=AAAA-MM-DD/cotacao.json` e `raw/bcb_cdi/group_id=24587/data=AAAA-MM-DD/cdi.json`.
-5. Antes de gravar, verificar cada chave. Se já existir, não sobrescrever nem apagar: comparar hash/ETag, manter o objeto existente e continuar apenas com chaves ausentes. Serializar execuções do mesmo grupo no workflow para evitar concorrência.
+5. Antes de gravar, verificar cada chave. Se já existir, não sobrescrever nem apagar: comparar hash/ETag, manter o objeto existente e continuar apenas com chaves ausentes. A única exceção é a correção definida em RF-13 para `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json`: quando o objeto existente tem `"value": []` e a nova resposta da mesma data contém boletins, gravar a correção na mesma chave e registrar no log os hashes antigo e novo. Nenhuma outra chave pode ser substituída. Serializar execuções do mesmo grupo no workflow para evitar concorrência.
 6. Processar o raw: validar com Pydantic; enviar inválidos à quarentena com motivo e registrar contagens no log. Transformar os válidos respeitando lacunas, nulos, tipos e nomes do contrato.
 7. Gravar Parquet nas cinco rotas definidas em RF-11. Disponibilizar um único comando para reconstruir silver a partir do raw e, posteriormente, gold.
 
@@ -46,13 +46,15 @@ Falhas de rede ou fonte devem acionar repetição com espera crescente. A spec n
 
 O workflow do GitHub Actions usa `schedule` com cron `0 21 * * *` (UTC) e executa o comando de coleta do pacote. Configurar credenciais como GitHub Actions Secrets e mapeá-las para variáveis de ambiente apenas durante o job. No uso local, carregar `.env`; nunca incluí-lo em commits, logs ou artefatos. Limitar a gravação ao prefixo `group_id=24587`; leituras das demais coleções permanecem permitidas. (RF-12, RNF-02, RNF-03)
 
-## Decisões a registrar em ADR
+## Decisões de arquitetura e ADRs
 
 - **Origem de `colecao`: persistir `groups.json` no raw ou manter metadados da coleção em configuração?** A decisão define como reconstruir essa tabela somente a partir do raw e deve manter o contrato. Alternativas: guardar a resposta de grupos ou registrar os metadados necessários em configuração versionada. (RF-06, RF-10, RNF-01)
 - **Política de retry e reexecução parcial do raw.** Definir condição de parada e como retomar chaves já gravadas sem sobrescrita; não fixar parâmetros numéricos antes da decisão. Alternativa descartada: repetir a execução substituindo objetos existentes. (RF-03, RF-04, RF-12)
+- **Correção de PTAX vazia:** a exceção única à imutabilidade geral do raw está registrada no ADR-003 e limitada às condições de RF-13. (RF-04, RF-13)
 
 ## Ordem de entrega
 
 1. **Coletor e raw:** clientes das fontes, identificação e limites de requisição, gravação imutável, reexecução segura e testes de contrato/hash.
 2. **Silver:** modelos Pydantic, quarentena, transformação somente a partir do raw, Parquet nos caminhos definidos e testes de schema/nulos/lacunas.
 3. **Automação:** workflow diário, Secrets e teste integrado do fluxo agendado e da reconstrução. A gold permanece limitada à capacidade de reconstrução prevista; seu modelo está fora do escopo desta spec.
+4. **Correção de PTAX:** implementar e testar a substituição somente da chave PTAX prevista em RF-13, preservando a imutabilidade de todas as demais chaves raw.

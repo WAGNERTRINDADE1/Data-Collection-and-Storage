@@ -19,7 +19,12 @@ e dashboard em Streamlit.
 - Se um segredo aparecer em algum arquivo, parar e avisar antes de commitar.
 
 ## Regras de dados
-- Objetos em `raw/` nunca são sobrescritos nem apagados.
+- Objetos em `raw/` nunca são sobrescritos nem apagados, exceto a correção
+  estrita de PTAX vazia definida em RF-13: somente
+  `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json` pode ser substituída
+  quando o objeto existente tem `"value": []` e a nova resposta PTAX da mesma
+  data contém boletins. Registrar no log os hashes antigo e novo; nenhuma
+  outra chave pode ser substituída.
 - Nunca inventar ou interpolar dado de um dia sem coleta: o dia fica como lacuna.
 - Preço ausente é nulo, nunca zero.
 - A silver segue o contrato comum da turma (nomes e tipos das colunas).

@@ -84,3 +84,10 @@ Testar o percurso de coleta simulada, proteção do raw, validação, quarentena
 **Atende:** RF-01 a RF-12, RNF-01 a RNF-03.<br>
 **Arquivos:** `tests/integration/test_pipeline.py`.<br>
 **Pronto quando:** `pytest tests/integration/test_pipeline.py` passa sem rede ou credenciais reais.
+
+### T-12 — Corrigir cotacao.json PTAX vazia
+
+Implementar a exceção de correção definida em RF-13: substituir a resposta PTAX vazia na mesma chave quando a nova resposta da mesma data contém boletins, sem permitir sobrescrita de outras chaves raw.<br>
+**Atende:** RF-03, RF-04, RF-13.<br>
+**Arquivos:** `src/tcg_pipeline/raw.py`, `tests/unit/test_raw.py`.<br>
+**Pronto quando:** `pytest tests/unit/test_raw.py` passa e verifica a condição de correção, o registro dos hashes antigo e novo e a imutabilidade das demais chaves.
