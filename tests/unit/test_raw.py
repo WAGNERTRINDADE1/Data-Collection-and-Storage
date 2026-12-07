@@ -8,6 +8,7 @@ from botocore.exceptions import ClientError
 
 import src.tcg_pipeline.cli as cli
 from src.tcg_pipeline.raw import (
+    PtaxCorrectionStatus,
     RawObjectConflictError,
     replace_empty_ptax_if_corrected,
     put_raw_immutable,
@@ -77,7 +78,12 @@ PTAX_KEY = (
 )
 EMPTY_PTAX_BODY = b'{"value":[]}'
 PTAX_WITH_BULLETINS_BODY = (
-    b'{"value":[{"tipoBoletim":"Fechamento"}]}'
+    b'{"value":[{"tipoBoletim":"Abertura"},'
+    b'{"tipoBoletim":"Fechamento"}]}'
+)
+PTAX_PARTIAL_BULLETINS_BODY = (
+    b'{"value":[{"tipoBoletim":"Abertura"},'
+    b'{"tipoBoletim":"Intermediario"}]}'
 )
 
 
@@ -206,7 +212,7 @@ def test_fix_ptax_replaces_only_empty_object_and_logs_hashes(caplog):
         )
 
     expected_etag = f'"{hashlib.md5(EMPTY_PTAX_BODY).hexdigest()}"'
-    assert replaced is True
+    assert replaced is PtaxCorrectionStatus.CORRECTED
     assert client.objects[("test-bucket", PTAX_KEY)] == (
         PTAX_WITH_BULLETINS_BODY
     )
@@ -217,18 +223,39 @@ def test_fix_ptax_replaces_only_empty_object_and_logs_hashes(caplog):
     assert new_hash in caplog.text
 
 
+def test_fix_ptax_does_not_replace_until_closing_bulletin_exists():
+    client = FakeS3Client()
+    client.objects[("test-bucket", PTAX_KEY)] = EMPTY_PTAX_BODY
+
+    replaced = replace_empty_ptax_if_corrected(
+        client,
+        bucket="test-bucket",
+        key=PTAX_KEY,
+        body=PTAX_PARTIAL_BULLETINS_BODY,
+    )
+
+    assert replaced is PtaxCorrectionStatus.NO_CLOSING_BULLETIN
+    assert client.objects[("test-bucket", PTAX_KEY)] == EMPTY_PTAX_BODY
+    assert client.put_calls == []
+
+
 @pytest.mark.parametrize(
-    ("existing_body", "incoming_body"),
+    ("existing_body", "incoming_body", "expected_status"),
     [
         (
             b'{"value":[{"tipoBoletim":"Abertura"}]}',
             PTAX_WITH_BULLETINS_BODY,
+            PtaxCorrectionStatus.OBJECT_NOT_EMPTY,
         ),
-        (EMPTY_PTAX_BODY, EMPTY_PTAX_BODY),
+        (
+            EMPTY_PTAX_BODY,
+            EMPTY_PTAX_BODY,
+            PtaxCorrectionStatus.NO_CLOSING_BULLETIN,
+        ),
     ],
 )
 def test_fix_ptax_does_not_replace_when_either_condition_is_missing(
-    existing_body, incoming_body
+    existing_body, incoming_body, expected_status
 ):
     client = FakeS3Client()
     client.objects[("test-bucket", PTAX_KEY)] = existing_body
@@ -240,7 +267,7 @@ def test_fix_ptax_does_not_replace_when_either_condition_is_missing(
         body=incoming_body,
     )
 
-    assert replaced is False
+    assert replaced is expected_status
     assert client.objects[("test-bucket", PTAX_KEY)] == existing_body
     assert client.put_calls == []
 
@@ -255,7 +282,7 @@ def test_fix_ptax_does_not_create_missing_object():
         body=PTAX_WITH_BULLETINS_BODY,
     )
 
-    assert replaced is False
+    assert replaced is PtaxCorrectionStatus.OBJECT_MISSING
     assert client.put_calls == []
 
 
@@ -308,18 +335,19 @@ def test_fix_ptax_does_not_replace_an_object_changed_after_read():
         body=PTAX_WITH_BULLETINS_BODY,
     )
 
-    assert replaced is False
+    assert replaced is PtaxCorrectionStatus.OBJECT_CHANGED
     assert client.objects[("test-bucket", PTAX_KEY)] == (
         b'{"value":[{"tipoBoletim":"Fechamento"}]}'
     )
 
 
 def test_fix_ptax_cli_uses_date_and_correction_without_network(
-    monkeypatch, capsys
+    monkeypatch, capsys, caplog
 ):
     client = FakeS3Client()
     client.objects[("test-bucket", PTAX_KEY)] = EMPTY_PTAX_BODY
     fetched_dates = []
+    logging_options = {}
 
     class FakeBancoCentralClient:
         def __init__(self, *, timeout):
@@ -336,12 +364,70 @@ def test_fix_ptax_cli_uses_date_and_correction_without_network(
     monkeypatch.setattr(
         cli, "BancoCentralClient", FakeBancoCentralClient
     )
+    monkeypatch.setattr(
+        cli.logging,
+        "basicConfig",
+        lambda **options: logging_options.update(options),
+    )
 
-    exit_code = cli.main(["fix-ptax", "--date", "2026-12-07"])
+    with caplog.at_level(logging.INFO, logger="src.tcg_pipeline.raw"):
+        exit_code = cli.main(["fix-ptax", "--date", "2026-12-07"])
 
     assert exit_code == 0
     assert fetched_dates == [date(2026, 12, 7)]
     assert client.objects[("test-bucket", PTAX_KEY)] == (
         PTAX_WITH_BULLETINS_BODY
     )
-    assert PTAX_KEY in capsys.readouterr().out
+    assert f"PTAX corrigida: {PTAX_KEY}" in capsys.readouterr().out
+    assert logging_options["level"] == logging.INFO
+    assert "old_sha256=" in caplog.text
+    assert "new_sha256=" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_message"),
+    [
+        (PtaxCorrectionStatus.CORRECTED, "PTAX corrigida"),
+        (
+            PtaxCorrectionStatus.NO_CLOSING_BULLETIN,
+            "Sem fechamento ainda",
+        ),
+        (PtaxCorrectionStatus.OBJECT_NOT_EMPTY, "Objeto não vazio"),
+        (PtaxCorrectionStatus.OBJECT_MISSING, "Objeto ausente"),
+    ],
+)
+def test_fix_ptax_cli_prints_clear_result_for_each_outcome(
+    monkeypatch, capsys, status, expected_message
+):
+    class FakeBancoCentralClient:
+        def __init__(self, *, timeout):
+            assert timeout > 0
+
+        def fetch_ptax(self, cotacao_date):
+            assert cotacao_date == date(2026, 12, 7)
+            return PTAX_WITH_BULLETINS_BODY
+
+    logging_options = {}
+    monkeypatch.setattr(cli, "load_dotenv", lambda **_: None)
+    monkeypatch.setattr(
+        cli, "_create_s3_client", lambda: (FakeS3Client(), "test-bucket")
+    )
+    monkeypatch.setattr(
+        cli, "BancoCentralClient", FakeBancoCentralClient
+    )
+    monkeypatch.setattr(
+        cli,
+        "replace_empty_ptax_if_corrected",
+        lambda *args, **kwargs: status,
+    )
+    monkeypatch.setattr(
+        cli.logging,
+        "basicConfig",
+        lambda **options: logging_options.update(options),
+    )
+
+    assert cli.main(["fix-ptax", "--date", "2026-12-07"]) == 0
+    output = capsys.readouterr().out
+
+    assert expected_message in output
+    assert logging_options["level"] == logging.INFO

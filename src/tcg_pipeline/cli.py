@@ -20,6 +20,7 @@ from .clients.bcb import (
 )
 from .clients.tcgcsv import TCGCSVClient, TCGCSVHTTPError
 from .raw import (
+    PtaxCorrectionStatus,
     RawObjectConflictError,
     S3Client,
     put_raw_immutable,
@@ -256,16 +257,28 @@ def _fix_ptax(cotacao_date: date) -> int:
         f"raw/bcb_ptax/group_id={GROUP_ID}/"
         f"data={cotacao_date.isoformat()}/cotacao.json"
     )
-    replaced = replace_empty_ptax_if_corrected(
+    result = replace_empty_ptax_if_corrected(
         s3_client,
         bucket=bucket,
         key=key,
         body=body,
     )
-    if replaced:
-        print(f"PTAX corrigida: {key}")
-    else:
-        print(f"Nenhuma correção aplicada: {key}")
+    messages = {
+        PtaxCorrectionStatus.CORRECTED: f"PTAX corrigida: {key}",
+        PtaxCorrectionStatus.NO_CLOSING_BULLETIN: (
+            f"Sem fechamento ainda; objeto preservado: {key}"
+        ),
+        PtaxCorrectionStatus.OBJECT_NOT_EMPTY: (
+            f"Objeto não vazio; preservado: {key}"
+        ),
+        PtaxCorrectionStatus.OBJECT_MISSING: (
+            f"Objeto ausente; nenhuma correção criada: {key}"
+        ),
+        PtaxCorrectionStatus.OBJECT_CHANGED: (
+            f"Objeto alterado durante a correção; preservado: {key}"
+        ),
+    }
+    print(messages[result])
     return 0
 
 
@@ -285,6 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     load_dotenv(dotenv_path=DOTENV_PATH, override=False)
 
     if args.command == "fix-ptax":
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(levelname)s: %(message)s",
+        )
         return _fix_ptax(args.date)
 
     collection_date = args.date if args.date is not None else utc_today()

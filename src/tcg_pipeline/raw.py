@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from datetime import date
+from enum import Enum
 from typing import BinaryIO, Mapping, Protocol
 
 from botocore.exceptions import ClientError
@@ -46,6 +47,14 @@ class S3Client(Protocol):
 
 class RawObjectConflictError(RuntimeError):
     """Raised when an existing raw key contains different bytes."""
+
+
+class PtaxCorrectionStatus(Enum):
+    CORRECTED = "corrected"
+    NO_CLOSING_BULLETIN = "no_closing_bulletin"
+    OBJECT_NOT_EMPTY = "object_not_empty"
+    OBJECT_MISSING = "object_missing"
+    OBJECT_CHANGED = "object_changed"
 
 
 def _validate_raw_key(key: str) -> None:
@@ -163,7 +172,7 @@ def replace_empty_ptax_if_corrected(
     bucket: str,
     key: str,
     body: bytes,
-) -> bool:
+) -> PtaxCorrectionStatus:
     """Replace only an empty PTAX response with later bulletins at the same key."""
     if not isinstance(body, bytes):
         raise TypeError("PTAX response body must be bytes")
@@ -177,8 +186,6 @@ def replace_empty_ptax_if_corrected(
     new_value = _read_ptax_value(body)
     if new_value is None:
         raise ValueError("New PTAX response must contain a JSON value array")
-    if not new_value:
-        return False
     if not all(isinstance(bulletin, dict) for bulletin in new_value):
         raise ValueError("New PTAX response contains an invalid bulletin")
 
@@ -186,7 +193,7 @@ def replace_empty_ptax_if_corrected(
         head_response = s3_client.head_object(Bucket=bucket, Key=key)
     except ClientError as error:
         if _is_missing_object(error):
-            return False
+            return PtaxCorrectionStatus.OBJECT_MISSING
         raise
 
     etag = head_response.get("ETag")
@@ -201,7 +208,14 @@ def replace_empty_ptax_if_corrected(
         body_stream.close()
 
     if _read_ptax_value(existing_body) != []:
-        return False
+        return PtaxCorrectionStatus.OBJECT_NOT_EMPTY
+
+    has_closing_bulletin = any(
+        bulletin.get("tipoBoletim") == "Fechamento"
+        for bulletin in new_value
+    )
+    if not has_closing_bulletin:
+        return PtaxCorrectionStatus.NO_CLOSING_BULLETIN
 
     try:
         s3_client.put_object(
@@ -212,7 +226,7 @@ def replace_empty_ptax_if_corrected(
         )
     except ClientError as error:
         if _is_precondition_failed(error):
-            return False
+            return PtaxCorrectionStatus.OBJECT_CHANGED
         raise
 
     old_hash = hashlib.sha256(existing_body).hexdigest()
@@ -223,4 +237,4 @@ def replace_empty_ptax_if_corrected(
         old_hash,
         new_hash,
     )
-    return True
+    return PtaxCorrectionStatus.CORRECTED
