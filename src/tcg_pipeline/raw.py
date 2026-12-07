@@ -1,0 +1,133 @@
+import hashlib
+import re
+from datetime import date
+from typing import BinaryIO, Mapping, Protocol
+
+from botocore.exceptions import ClientError
+
+
+_GROUP_ID = "24587"
+_RAW_KEY_PATTERN = re.compile(
+    r"raw/(?P<source>tcgplayer|bcb_ptax|bcb_cdi)/"
+    r"group_id=(?P<group_id>\d+)/"
+    r"data=(?P<date>\d{4}-\d{2}-\d{2})/"
+    r"(?P<filename>[a-z_]+\.json)"
+)
+_FILES_BY_SOURCE = {
+    "tcgplayer": {"groups.json", "products.json", "prices.json"},
+    "bcb_ptax": {"cotacao.json"},
+    "bcb_cdi": {"cdi.json"},
+}
+_NOT_FOUND_CODES = {"404", "NoSuchKey", "NotFound"}
+
+
+class S3Client(Protocol):
+    def head_object(self, *, Bucket: str, Key: str) -> Mapping[str, object]: ...
+
+    def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, BinaryIO]: ...
+
+    def put_object(
+        self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str
+    ) -> Mapping[str, object]: ...
+
+
+class RawObjectConflictError(RuntimeError):
+    """Raised when an existing raw key contains different bytes."""
+
+
+def _validate_raw_key(key: str) -> None:
+    match = _RAW_KEY_PATTERN.fullmatch(key)
+    if match is None:
+        raise ValueError("Raw key must use a supported source, collection, date, and filename")
+
+    if match.group("group_id") != _GROUP_ID:
+        raise ValueError(f"Raw writes are restricted to group_id={_GROUP_ID}")
+
+    try:
+        date.fromisoformat(match.group("date"))
+    except ValueError as error:
+        raise ValueError("Raw key must contain a valid ISO date") from error
+
+    if match.group("filename") not in _FILES_BY_SOURCE[match.group("source")]:
+        raise ValueError("Filename is not valid for the raw source")
+
+
+def _is_missing_object(error: ClientError) -> bool:
+    error_code = error.response.get("Error", {}).get("Code")
+    status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    return error_code in _NOT_FOUND_CODES or status_code == 404
+
+
+def _is_precondition_failed(error: ClientError) -> bool:
+    error_code = error.response.get("Error", {}).get("Code")
+    status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    return error_code == "PreconditionFailed" or status_code == 412
+
+
+def _compare_existing(
+    s3_client: S3Client,
+    *,
+    bucket: str,
+    key: str,
+    body: bytes,
+) -> bool:
+    response = s3_client.get_object(Bucket=bucket, Key=key)
+    body_stream = response["Body"]
+    try:
+        existing_body = body_stream.read()
+    finally:
+        body_stream.close()
+
+    existing_hash = hashlib.sha256(existing_body).hexdigest()
+    incoming_hash = hashlib.sha256(body).hexdigest()
+    if existing_hash == incoming_hash:
+        return False
+
+    raise RawObjectConflictError(
+        f"Raw key already exists with different content: {key} "
+        f"(existing sha256={existing_hash}, incoming sha256={incoming_hash})"
+    )
+
+
+def put_raw_immutable(
+    s3_client: S3Client,
+    *,
+    bucket: str,
+    key: str,
+    body: bytes,
+) -> bool:
+    """Create one immutable raw object; return False for identical existing bytes."""
+    if not isinstance(body, bytes):
+        raise TypeError("Raw response body must be bytes")
+    _validate_raw_key(key)
+
+    try:
+        s3_client.head_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        if not _is_missing_object(error):
+            raise
+
+        try:
+            s3_client.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=body,
+                IfNoneMatch="*",
+            )
+        except ClientError as put_error:
+            if not _is_precondition_failed(put_error):
+                raise
+            return _compare_existing(
+                s3_client,
+                bucket=bucket,
+                key=key,
+                body=body,
+            )
+        return True
+
+    return _compare_existing(
+        s3_client,
+        bucket=bucket,
+        key=key,
+        body=body,
+    )

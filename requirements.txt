@@ -1,0 +1,6 @@
+boto3
+requests
+pydantic
+pyarrow
+python-dotenv
+pytest
