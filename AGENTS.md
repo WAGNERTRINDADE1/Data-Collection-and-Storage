@@ -23,8 +23,9 @@ e dashboard em Streamlit.
   estrita de PTAX vazia definida em RF-13: somente
   `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json` pode ser substituída
   quando o objeto existente tem `"value": []` e a nova resposta PTAX da mesma
-  data contém boletins. Registrar no log os hashes antigo e novo; nenhuma
-  outra chave pode ser substituída.
+  data contém ao menos um boletim com `tipoBoletim` igual a `Fechamento`.
+  Boletins parciais sem `Fechamento` não autorizam a correção. Registrar no
+  log os hashes antigo e novo; nenhuma outra chave pode ser substituída.
 - Nunca inventar ou interpolar dado de um dia sem coleta: o dia fica como lacuna.
 - Preço ausente é nulo, nunca zero.
 - A silver segue o contrato comum da turma (nomes e tipos das colunas).
