@@ -6,10 +6,10 @@ Cada tarefa corresponde a um commit no formato `tipo(T-xx): descrição [RF-yy]`
 
 ### T-01 — Coletar produtos e preços POR no TCGCSV
 
-Implementar cliente TCGCSV com identificação própria, pausa entre requisições e associação de preços a produtos e acabamentos.<br>
+Implementar cliente TCGCSV que consulta grupos, produtos e preços POR, com identificação própria, pausa entre requisições e associação de preços a produtos e acabamentos.<br>
 **Atende:** RF-01, RF-02.<br>
 **Arquivos:** `src/tcg_pipeline/clients/tcgcsv.py`, `tests/unit/test_tcgcsv.py`.<br>
-**Pronto quando:** `pytest tests/unit/test_tcgcsv.py` passa, verificando `productId`, `User-Agent`, pausa e limite da spec.
+**Pronto quando:** `pytest tests/unit/test_tcgcsv.py` passa, verificando resposta de grupos, `productId`, `User-Agent`, pausa e limite da spec.
 
 ### T-02 — Consultar PTAX e janela CDI
 

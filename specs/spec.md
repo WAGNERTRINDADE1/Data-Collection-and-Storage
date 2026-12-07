@@ -6,9 +6,9 @@
 
 ### RF-01 — Coletar as fontes diariamente
 
-**Descrição:** Coletar diariamente produtos e preços POR no TCGCSV, PTAX USD e CDI (SGS série 12). Consultar o CDI em uma janela de dias, pois a taxa diária só sai na manhã seguinte; associar preços por `productId` e acabamento.
+**Descrição:** Coletar diariamente grupos/coleções, produtos e preços POR no TCGCSV, PTAX USD e CDI (SGS série 12). Consultar o CDI em uma janela de dias, pois a taxa diária só sai na manhã seguinte; associar preços por `productId` e acabamento.
 **Origem:** `docs/enunciado.md`; OBJ-01 a OBJ-05.
-**Dado** a coleta do dia D, **Quando** ela terminar, **Então** o raw contém as respostas de produtos, preços, PTAX e a janela CDI consultada.
+**Dado** a coleta do dia D, **Quando** ela terminar, **Então** o raw contém as respostas de grupos, produtos, preços, PTAX e a janela CDI consultada.
 
 ### RF-02 — Respeitar as regras de requisição
 
@@ -18,9 +18,9 @@
 
 ### RF-03 — Gravar respostas originais com chaves por coleção e data
 
-**Descrição:** Gravar respostas originais sem transformação, sob chaves de fonte, `group_id=24587` e data, com os nomes `products.json`, `prices.json`, `cotacao.json` e `cdi.json`. Preservar todos os boletins PTAX; selecionar `Fechamento` na silver.
+**Descrição:** Gravar respostas originais sem transformação, sob chaves de fonte, `group_id=24587` e data, com os nomes `groups.json`, `products.json`, `prices.json`, `cotacao.json` e `cdi.json`. Gravar `groups.json` em `raw/tcgplayer/group_id=24587/data=D/groups.json`. Preservar todos os boletins PTAX; selecionar `Fechamento` na silver.
 **Origem:** `docs/enunciado.md`.
-**Dado** respostas das fontes no dia D, **Quando** um comando compara seus hashes com os objetos e lista as chaves, **Então** os hashes correspondem e há um objeto por resposta em `raw/tcgplayer/group_id=24587/data=D/`, `raw/bcb_ptax/group_id=24587/data=D/` e `raw/bcb_cdi/group_id=24587/data=D/`.
+**Dado** respostas das fontes no dia D, **Quando** um comando compara seus hashes com os objetos e lista as chaves, **Então** os hashes correspondem e há um objeto por resposta em `raw/tcgplayer/group_id=24587/data=D/groups.json`, `raw/tcgplayer/group_id=24587/data=D/products.json`, `raw/tcgplayer/group_id=24587/data=D/prices.json`, `raw/bcb_ptax/group_id=24587/data=D/cotacao.json` e `raw/bcb_cdi/group_id=24587/data=D/cdi.json`.
 
 ### RF-04 — Impedir sobrescrita e duplicação do raw
 

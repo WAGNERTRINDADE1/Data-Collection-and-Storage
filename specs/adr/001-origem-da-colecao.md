@@ -9,7 +9,7 @@ A tabela `colecao` precisa fornecer `group_id`, nome, sigla, data de lançamento
 
 ## Decisão
 
-**Decisão:** Persistir a resposta original do endpoint de grupos do TCGCSV em `raw/tcgplayer/groups/data=AAAA-MM-DD/groups.json` e derivar dela os metadados de POR usados na silver. Registrar o responsável como metadado de configuração do projeto, pois esse dado é definido pela turma, não pela fonte.
+**Decisão:** Persistir a resposta original do endpoint de grupos do TCGCSV em `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/groups.json` e derivar dela os metadados de POR usados na silver. Registrar o responsável como metadado de configuração do projeto, pois esse dado é definido pela turma, não pela fonte.
 
 ## Alternativas
 

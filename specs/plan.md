@@ -33,9 +33,9 @@ Separar acesso às fontes, persistência raw, validação e transformação perm
 ## Fluxo diário
 
 1. Iniciar uma vez ao dia às **21:00 UTC**, depois da atualização do TCGCSV, usando `groupId=24587`.
-2. Consultar produtos e preços POR no TCGCSV, aplicar `User-Agent` próprio, esperar ao menos 100 ms entre requisições e respeitar o limite diário da spec.
+2. Consultar grupos/coleções, produtos e preços POR no TCGCSV, aplicar `User-Agent` próprio, esperar ao menos 100 ms entre requisições e respeitar o limite diário da spec.
 3. Consultar a PTAX do dia, preservando todos os boletins no raw; consultar CDI numa janela de dias, pois a taxa diária só é publicada na manhã seguinte.
-4. Gravar as respostas originais, sem reserialização, nas chaves `raw/<fonte>/group_id=24587/data=AAAA-MM-DD/` e nos nomes definidos na spec.
+4. Gravar as respostas originais, sem reserialização, nas chaves `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/groups.json`, `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/products.json`, `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/prices.json`, `raw/bcb_ptax/group_id=24587/data=AAAA-MM-DD/cotacao.json` e `raw/bcb_cdi/group_id=24587/data=AAAA-MM-DD/cdi.json`.
 5. Antes de gravar, verificar cada chave. Se já existir, não sobrescrever nem apagar: comparar hash/ETag, manter o objeto existente e continuar apenas com chaves ausentes. Serializar execuções do mesmo grupo no workflow para evitar concorrência.
 6. Processar o raw: validar com Pydantic; enviar inválidos à quarentena com motivo e registrar contagens no log. Transformar os válidos respeitando lacunas, nulos, tipos e nomes do contrato.
 7. Gravar Parquet nas cinco rotas definidas em RF-11. Disponibilizar um único comando para reconstruir silver a partir do raw e, posteriormente, gold.
