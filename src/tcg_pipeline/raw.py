@@ -1,4 +1,6 @@
 import hashlib
+import json
+import logging
 import re
 from datetime import date
 from typing import BinaryIO, Mapping, Protocol
@@ -19,6 +21,11 @@ _FILES_BY_SOURCE = {
     "bcb_cdi": {"cdi.json"},
 }
 _NOT_FOUND_CODES = {"404", "NoSuchKey", "NotFound"}
+_PTAX_CORRECTION_KEY_PATTERN = re.compile(
+    r"raw/bcb_ptax/group_id=24587/"
+    r"data=(?P<date>\d{4}-\d{2}-\d{2})/cotacao\.json"
+)
+LOGGER = logging.getLogger(__name__)
 
 
 class S3Client(Protocol):
@@ -27,7 +34,13 @@ class S3Client(Protocol):
     def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, BinaryIO]: ...
 
     def put_object(
-        self, *, Bucket: str, Key: str, Body: bytes, IfNoneMatch: str
+        self,
+        *,
+        Bucket: str,
+        Key: str,
+        Body: bytes,
+        IfNoneMatch: str | None = None,
+        IfMatch: str | None = None,
     ) -> Mapping[str, object]: ...
 
 
@@ -131,3 +144,83 @@ def put_raw_immutable(
         key=key,
         body=body,
     )
+
+
+def _read_ptax_value(body: bytes) -> list[object] | None:
+    try:
+        response = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(response, dict):
+        return None
+    value = response.get("value")
+    return value if isinstance(value, list) else None
+
+
+def replace_empty_ptax_if_corrected(
+    s3_client: S3Client,
+    *,
+    bucket: str,
+    key: str,
+    body: bytes,
+) -> bool:
+    """Replace only an empty PTAX response with later bulletins at the same key."""
+    if not isinstance(body, bytes):
+        raise TypeError("PTAX response body must be bytes")
+
+    _validate_raw_key(key)
+    match = _PTAX_CORRECTION_KEY_PATTERN.fullmatch(key)
+    if match is None:
+        raise ValueError("PTAX correction is restricted to cotacao.json")
+    date.fromisoformat(match.group("date"))
+
+    new_value = _read_ptax_value(body)
+    if new_value is None:
+        raise ValueError("New PTAX response must contain a JSON value array")
+    if not new_value:
+        return False
+    if not all(isinstance(bulletin, dict) for bulletin in new_value):
+        raise ValueError("New PTAX response contains an invalid bulletin")
+
+    try:
+        head_response = s3_client.head_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        if _is_missing_object(error):
+            return False
+        raise
+
+    etag = head_response.get("ETag")
+    if not isinstance(etag, str) or not etag:
+        raise RuntimeError("Cannot safely correct PTAX object without an ETag")
+
+    existing_response = s3_client.get_object(Bucket=bucket, Key=key)
+    body_stream = existing_response["Body"]
+    try:
+        existing_body = body_stream.read()
+    finally:
+        body_stream.close()
+
+    if _read_ptax_value(existing_body) != []:
+        return False
+
+    try:
+        s3_client.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=body,
+            IfMatch=etag,
+        )
+    except ClientError as error:
+        if _is_precondition_failed(error):
+            return False
+        raise
+
+    old_hash = hashlib.sha256(existing_body).hexdigest()
+    new_hash = hashlib.sha256(body).hexdigest()
+    LOGGER.info(
+        "PTAX raw correction key=%s old_sha256=%s new_sha256=%s",
+        key,
+        old_hash,
+        new_hash,
+    )
+    return True

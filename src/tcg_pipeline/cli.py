@@ -19,7 +19,12 @@ from .clients.bcb import (
     BancoCentralHTTPError,
 )
 from .clients.tcgcsv import TCGCSVClient, TCGCSVHTTPError
-from .raw import RawObjectConflictError, S3Client, put_raw_immutable
+from .raw import (
+    RawObjectConflictError,
+    S3Client,
+    put_raw_immutable,
+    replace_empty_ptax_if_corrected,
+)
 
 
 GROUP_ID = 24587
@@ -238,18 +243,49 @@ def _print_result(result: CollectionResult) -> None:
         print("  nenhuma")
 
 
+def _fix_ptax(cotacao_date: date) -> int:
+    try:
+        s3_client, bucket = _create_s3_client()
+    except ValueError as error:
+        LOGGER.error("%s", error)
+        return 2
+
+    bcb_client = BancoCentralClient(timeout=HTTP_TIMEOUT_SECONDS)
+    body = bcb_client.fetch_ptax(cotacao_date)
+    key = (
+        f"raw/bcb_ptax/group_id={GROUP_ID}/"
+        f"data={cotacao_date.isoformat()}/cotacao.json"
+    )
+    replaced = replace_empty_ptax_if_corrected(
+        s3_client,
+        bucket=bucket,
+        key=key,
+        body=body,
+    )
+    if replaced:
+        print(f"PTAX corrigida: {key}")
+    else:
+        print(f"Nenhuma correção aplicada: {key}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tcg_pipeline")
     subparsers = parser.add_subparsers(dest="command", required=True)
     collect_parser = subparsers.add_parser("collect")
     collect_parser.add_argument("--date", type=_parse_iso_date)
     collect_parser.add_argument("--dry-run", action="store_true")
+    fix_ptax_parser = subparsers.add_parser("fix-ptax")
+    fix_ptax_parser.add_argument("--date", required=True, type=_parse_iso_date)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     load_dotenv(dotenv_path=DOTENV_PATH, override=False)
+
+    if args.command == "fix-ptax":
+        return _fix_ptax(args.date)
 
     collection_date = args.date if args.date is not None else utc_today()
     tcgcsv_client = TCGCSVClient(timeout=HTTP_TIMEOUT_SECONDS)
