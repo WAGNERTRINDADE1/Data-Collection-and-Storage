@@ -1,54 +1,54 @@
 # Especificação — coleta, raw e silver
 
-**Escopo:** coleção POR, ME03: Perfect Order (`groupId=24587`). Abrange a coleta de preços, PTAX e CDI, a gravação bruta e o contrato da silver. Não especifica gold nem dashboard.
+**Escopo:** coleção POR, ME03: Perfect Order (`groupId=24587`). Abrange coleta, raw, silver e reconstrução das camadas; não especifica o modelo gold nem o dashboard.
 
 ## Requisitos funcionais
 
 ### RF-01 — Coletar as fontes diariamente
 
-**Descrição:** A coleta diária obtém os produtos e preços da coleção POR no TCGCSV, a PTAX do USD no Banco Central e a taxa CDI da série 12 do SGS. Os preços devem poder ser associados aos produtos por `productId` e acabamento.
+**Descrição:** Coletar diariamente produtos e preços POR no TCGCSV, PTAX USD e CDI (SGS série 12). Consultar o CDI em uma janela de dias, pois a taxa diária só sai na manhã seguinte; associar preços por `productId` e acabamento.
 **Origem:** `docs/enunciado.md`; OBJ-01 a OBJ-05.
-**Dado** o dia de coleta D, **Quando** a coleta diária terminar, **Então** a inspeção dos objetos brutos de D identifica as respostas de produtos, preços, PTAX e CDI para `groupId=24587`.
+**Dado** a coleta do dia D, **Quando** ela terminar, **Então** o raw contém as respostas de produtos, preços, PTAX e a janela CDI consultada.
 
 ### RF-02 — Respeitar as regras de requisição
 
-**Descrição:** As requisições ao TCGCSV identificam o coletor com `User-Agent` próprio, aguardam ao menos 100 ms entre chamadas e não excedem 10.000 requisições por dia.
+**Descrição:** Identificar o coletor com `User-Agent` próprio, esperar ao menos 100 ms entre chamadas e limitar a 10.000 requisições diárias ao TCGCSV.
 **Origem:** `docs/enunciado.md`.
-**Dado** o registro ou execução de chamadas ao TCGCSV, **Quando** a coleta diária é inspecionada, **Então** cada chamada contém o `User-Agent` configurado, o intervalo entre chamadas é de pelo menos 100 ms e a contagem diária não excede 10.000.
+**Dado** o log de chamadas, **Quando** um comando o verifica, **Então** cada requisição identifica o coletor, os intervalos atendem ao mínimo e a contagem diária não supera o limite.
 
 ### RF-03 — Gravar respostas originais com chaves por coleção e data
 
-**Descrição:** Gravar sem transformação as respostas originais, particionando as chaves por fonte, `group_id=24587` e data da coleta. Usar os nomes `products.json`, `prices.json`, `cotacao.json` e `cdi.json` conforme a fonte. Para a PTAX, preservar a resposta com os boletins do dia; a seleção do boletim `Fechamento` ocorre na silver.
+**Descrição:** Gravar respostas originais sem transformação, sob chaves de fonte, `group_id=24587` e data, com os nomes `products.json`, `prices.json`, `cotacao.json` e `cdi.json`. Preservar todos os boletins PTAX; selecionar `Fechamento` na silver.
 **Origem:** `docs/enunciado.md`.
-**Dado** que as fontes responderam no dia D, **Quando** as chaves de D são listadas e os arquivos são comparados às respostas recebidas, **Então** há um objeto original para cada resposta nas chaves `raw/tcgplayer/group_id=24587/data=D/`, `raw/bcb_ptax/group_id=24587/data=D/` e `raw/bcb_cdi/group_id=24587/data=D/`, sem alteração do conteúdo.
+**Dado** respostas das fontes no dia D, **Quando** um comando compara seus hashes com os objetos e lista as chaves, **Então** os hashes correspondem e há um objeto por resposta em `raw/tcgplayer/group_id=24587/data=D/`, `raw/bcb_ptax/group_id=24587/data=D/` e `raw/bcb_cdi/group_id=24587/data=D/`.
 
 ### RF-04 — Impedir sobrescrita e duplicação do raw
 
-**Descrição:** Nenhum objeto em `raw/` pode ser sobrescrito ou apagado. Uma repetição da coleta para uma data cujas chaves já existem não pode substituir os objetos nem duplicar dados da série.
+**Descrição:** Não sobrescrever nem apagar objetos em `raw/`; repetir uma coleta não pode substituir objetos nem duplicar dados.
 **Origem:** `AGENTS.md`; `docs/enunciado.md`.
-**Dado** que os objetos de D já existem, **Quando** a coleta para D é repetida, **Então** a inspeção confirma que os objetos originais permanecem inalterados e que não surgiram cópias ou registros duplicados.
+**Dado** objetos de D já gravados, **Quando** a coleta é repetida e comandos comparam hash/ETag antes e depois e contam objetos por chave, **Então** os hashes/ETags permanecem iguais e há um objeto por chave.
 
 ### RF-05 — Preservar lacunas e preços ausentes
 
-**Descrição:** Não criar, interpolar ou carregar preços para dias sem coleta. Preço ausente deve permanecer nulo, nunca ser convertido em zero, e não deve participar de médias ou variações.
+**Descrição:** Manter dias sem coleta como lacunas; não inventar nem interpolar preços. Preço ausente fica nulo, nunca zero, e não entra em médias ou variações.
 **Origem:** `AGENTS.md`; `docs/enunciado.md`; OBJ-01 a OBJ-05.
-**Dado** um dia sem coleta ou um produto sem preço na origem, **Quando** a silver é inspecionada, **Então** não existe preço inventado para o dia ausente e o preço não informado permanece nulo, sem valor substituto igual a zero.
+**Dado** um dia sem coleta ou preço ausente na origem, **Quando** comandos consultam a silver, **Então** não há linha de preço inventada e o campo ausente é nulo.
 
 ### RF-06 — Manter o contrato de coleção e produto
 
-**Descrição:** A silver contém:
+**Descrição:** A silver contém as entidades e campos mínimos:
 
 - `colecao`: `group_id` INTEGER, `nome` VARCHAR, `sigla` VARCHAR, `data_lancamento` DATE, `responsavel` VARCHAR;
 - `produto`: `product_id` INTEGER, `group_id` INTEGER, `nome` VARCHAR, `tipo_produto` VARCHAR (`carta` ou `selado`), `raridade` VARCHAR, `numero` VARCHAR, `image_url` VARCHAR, `url` VARCHAR.
 
 **Origem:** `docs/enunciado.md`; OBJ-01 a OBJ-05.
-**Dado** um conjunto de produtos da coleção, **Quando** o esquema da silver é inspecionado, **Então** as entidades e colunas acima existem com os nomes e tipos especificados, e cada produto pertence ao `group_id=24587`.
+**Dado** produtos da coleção, **Quando** um comando verifica o esquema e os registros, **Então** os campos e tipos listados existem e os produtos têm `group_id=24587`.
 
 ### RF-07 — Manter o contrato de preços diários
 
-**Descrição:** A silver contém `preco_diario`, no grão produto, acabamento e dia, com: `data` DATE, `product_id` INTEGER, `group_id` INTEGER, `acabamento` VARCHAR, `market_price` DOUBLE, `low_price` DOUBLE, `mid_price` DOUBLE, `high_price` DOUBLE, `moeda` VARCHAR, `fonte` VARCHAR e `chave_raw` VARCHAR.
+**Descrição:** `preco_diario` tem grão produto/acabamento/dia e campos: `data` DATE, `product_id` INTEGER, `group_id` INTEGER, `acabamento` VARCHAR, `market_price`, `low_price`, `mid_price`, `high_price` DOUBLE, `moeda`, `fonte`, `chave_raw` VARCHAR.
 **Origem:** `docs/enunciado.md`; OBJ-01, OBJ-02 e OBJ-05.
-**Dado** um preço recebido para um produto e acabamento, **Quando** o esquema e os registros silver são inspecionados, **Então** os campos obrigatórios têm os nomes e tipos especificados, cada registro identifica data, produto e acabamento, e preços não informados são nulos.
+**Dado** um preço recebido, **Quando** um comando valida o esquema e os dados, **Então** os campos/tipos estão corretos e preço ausente é nulo.
 
 ### RF-08 — Manter o contrato de câmbio e CDI
 
@@ -58,18 +58,57 @@
 - `cdi_diario`: `data` DATE, `taxa_dia` DOUBLE (percentual ao dia, como publicada) e `chave_raw` VARCHAR.
 
 **Origem:** `docs/enunciado.md`; OBJ-01 e OBJ-03.
-**Dado** que a PTAX e o CDI foram coletados, **Quando** o esquema e os registros silver são inspecionados, **Então** as colunas têm os nomes e tipos especificados, a PTAX selecionada é `Fechamento` e cada taxa CDI corresponde à data publicada.
+**Dado** PTAX e CDI coletados, **Quando** um comando valida o esquema e os registros, **Então** os campos/tipos estão corretos, a PTAX é `Fechamento` e as taxas correspondem às datas publicadas.
+
+### RF-09 — Colocar registros inválidos em quarentena
+
+**Descrição:** Enviar registros que falham na validação Pydantic para `quarentena/` com o motivo e registrar a contagem no log da execução.
+**Origem:** `docs/enunciado.md`.
+**Dado** um registro inválido, **Quando** o processamento termina, **Então** comandos localizam registro/motivo em `quarentena/` e a contagem no log.
+
+### RF-10 — Reconstruir camadas derivadas do raw
+
+**Descrição:** Reconstruir silver e, posteriormente, gold a partir do raw com um único comando.
+**Origem:** `docs/enunciado.md`.
+**Dado** raw disponível, **Quando** o comando único é executado, **Então** gera silver e, quando implementada, gold a partir do raw.
+
+### RF-11 — Gravar tabelas silver nos caminhos contratados
+
+**Descrição:** Usar estes caminhos no lake; `preco_diario` também particiona por data:
+
+| Tabela | Caminho |
+|---|---|
+| `colecao` | `silver/colecao/group_id=24587/colecao.parquet` |
+| `produto` | `silver/produto/group_id=24587/produto.parquet` |
+| `preco_diario` | `silver/preco_diario/group_id=24587/data=AAAA-MM-DD/preco.parquet` |
+| `cambio_diario` | `silver/cambio_diario/group_id=24587/cambio.parquet` |
+| `cdi_diario` | `silver/cdi_diario/group_id=24587/cdi.parquet` |
+
+**Origem:** orientação técnica do projeto, confirmada nesta revisão.
+**Dado** uma silver gerada para a coleção e data D, **Quando** um comando lista os objetos silver, **Então** cada tabela está no caminho indicado, com `group_id=24587` e, para `preco_diario`, `data=D`.
+
+### RF-12 — Agendar e repetir a coleta
+
+**Descrição:** Coletar uma vez ao dia, após a atualização do TCGCSV (por volta de 20h UTC). Em caso de falha, repetir com espera crescente, sem fixar tentativas ou intervalos não especificados.
+**Origem:** `docs/enunciado.md` e orientação desta revisão.
+**Dado** agendamento e falha simulada, **Quando** comandos/logs são verificados, **Então** há uma execução diária após 20h UTC e tentativas com esperas crescentes.
 
 ## Requisitos não funcionais
 
 ### RNF-01 — Preservar compatibilidade do contrato
 
-**Descrição:** Os nomes e tipos das colunas mínimas da silver são estáveis para consumo comum; colunas adicionais não podem alterar nem substituir as colunas contratadas.
+**Descrição:** Manter estáveis os nomes e tipos mínimos da silver; colunas extras não os substituem nem alteram.
 **Origem:** `docs/enunciado.md`.
-**Dado** um esquema silver produzido, **Quando** ele é comparado ao contrato, **Então** todas as colunas mínimas mantêm exatamente seus nomes e tipos, ainda que existam colunas extras.
+**Dado** um esquema silver, **Quando** comparado ao contrato por comando, **Então** todos os nomes e tipos mínimos correspondem.
 
 ### RNF-02 — Não versionar segredos
 
-**Descrição:** Credenciais, chaves e outros segredos não podem ser incluídos em arquivos versionados, documentação, logs, testes ou prompts.
+**Descrição:** Não incluir credenciais, chaves ou segredos em arquivos versionados, docs, logs, testes ou prompts.
 **Origem:** `AGENTS.md`.
-**Dado** o conjunto de arquivos preparados para versionamento, **Quando** ele é inspecionado, **Então** não contém valores de credenciais, chaves ou outros segredos.
+**Dado** arquivos preparados para versionamento, **Quando** uma busca automatizada é executada, **Então** não são encontrados segredos.
+
+### RNF-03 — Restringir escopo de acesso por coleção
+
+**Descrição:** Gravar somente sob `group_id=24587` e manter leitura dos demais prefixos.
+**Origem:** `AGENTS.md`; `docs/enunciado.md`.
+**Dado** comandos de leitura e gravação, **Quando** as permissões são verificadas, **Então** gravação limita-se a `group_id=24587` e leituras dos outros grupos são permitidas.
