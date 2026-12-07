@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Escopo
-Pipeline de dados de cartas Pokémon (coleção BLK, SV: Black Bolt, groupId 24325)
+Pipeline de dados de cartas Pokémon (coleção POR, ME03: Perfect Order, groupId 24587)
 como ativo de coleção: coleta diária no TCGCSV, PTAX e CDI do Banco Central,
 gravação no data lake da turma (RustFS/S3), silver em Parquet, gold no DuckDB
 e dashboard em Streamlit.
@@ -9,7 +9,7 @@ e dashboard em Streamlit.
 ## Comandos permitidos
 - Ler e escrever arquivos neste repositório.
 - Rodar `pytest`, `python`, `pip` dentro do `.venv`.
-- Ler o data lake da turma. Gravar apenas no prefixo da coleção 24325.
+- Ler o data lake da turma. Gravar apenas no prefixo da coleção 24587.
 - `git add`, `git commit` e `git status`. Nunca `git push --force`.
 
 ## Política de segredos

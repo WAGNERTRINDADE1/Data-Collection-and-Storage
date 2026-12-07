@@ -2,7 +2,7 @@
 
 ## Quem é
 
-**Marina Costa** (nome fictício) é uma colecionadora brasileira de Pokémon TCG. Compra cartas avulsas e produtos selados para guardar e acompanha o valor da coleção em reais. Para este estudo, observa a coleção **BLK, SV: Black Bolt** (`groupId 24325`).
+**Marina Costa** (nome fictício) é uma colecionadora brasileira de Pokémon TCG. Compra cartas avulsas e produtos selados para guardar e acompanha o valor da coleção em reais. Para este estudo, observa a coleção **POR, ME03: Perfect Order** (`groupId 24587`).
 
 ## Decisão e dinheiro em jogo
 
