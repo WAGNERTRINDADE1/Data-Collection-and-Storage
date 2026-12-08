@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 import re
 from typing import Protocol
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -247,6 +248,77 @@ def _asof_quote(
     return quotes_by_date[quote_dates[index]]
 
 
+def _asof_price_quotes(
+    price_rows: list[dict[str, object]],
+    quote_dates: list[date],
+    quotes_by_date: dict[date, dict[str, object]],
+) -> list[tuple[float | None, date | None]]:
+    price_date_schema = pa.schema(
+        [
+            ("row_id", pa.int64()),
+            ("data", pa.date32()),
+        ]
+    )
+    quote_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("cotacao_venda", pa.float64()),
+        ]
+    )
+    price_dates = pa.Table.from_pylist(
+        [
+            {"row_id": row_id, "data": row["data"]}
+            for row_id, row in enumerate(price_rows)
+        ],
+        schema=price_date_schema,
+    )
+    closing_quotes = pa.Table.from_pylist(
+        [
+            {
+                "data": quote_date,
+                "cotacao_venda": quotes_by_date[quote_date]["cotacao_venda"],
+            }
+            for quote_date in quote_dates
+        ],
+        schema=quote_schema,
+    )
+
+    connection = duckdb.connect(":memory:")
+    try:
+        connection.register("price_dates", price_dates)
+        connection.register("closing_quotes", closing_quotes)
+        joined_rows = connection.execute(
+            """
+            SELECT p.row_id, q.cotacao_venda, q.data AS data_ptax
+            FROM price_dates AS p
+            ASOF LEFT JOIN closing_quotes AS q
+                ON p.data >= q.data
+            ORDER BY p.row_id
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+
+    if len(joined_rows) != len(price_rows):
+        raise RuntimeError("DuckDB ASOF JOIN changed the price row count")
+
+    matched_quotes = []
+    for row_id, applied_rate, quote_date in joined_rows:
+        if row_id != len(matched_quotes):
+            raise RuntimeError("DuckDB ASOF JOIN returned prices out of order")
+        if applied_rate is not None and not isinstance(applied_rate, (int, float)):
+            raise ValueError("DuckDB ASOF JOIN returned an invalid PTAX rate")
+        if quote_date is not None and not isinstance(quote_date, date):
+            raise ValueError("DuckDB ASOF JOIN returned an invalid PTAX date")
+        matched_quotes.append(
+            (
+                float(applied_rate) if applied_rate is not None else None,
+                quote_date,
+            )
+        )
+    return matched_quotes
+
+
 def _arrow_table(
     name: str,
     rows: list[dict[str, object]],
@@ -422,9 +494,16 @@ def build_gold(
         )
 
     fact_price_rows = []
-    for row in price_rows:
-        quote = _asof_quote(row["data"], quote_dates, quotes_by_date)
-        applied_rate = quote["cotacao_venda"] if quote else None
+    price_quotes = _asof_price_quotes(
+        price_rows,
+        quote_dates,
+        quotes_by_date,
+    )
+    for row, (applied_rate, applied_quote_date) in zip(
+        price_rows,
+        price_quotes,
+        strict=True,
+    ):
         market_price = row["market_price"]
         fact_price_rows.append(
             {
@@ -442,7 +521,7 @@ def build_gold(
                     else None
                 ),
                 "cotacao_aplicada": applied_rate,
-                "data_ptax": quote["data"] if quote else None,
+                "data_ptax": applied_quote_date,
                 "chave_raw": row["chave_raw"],
             }
         )

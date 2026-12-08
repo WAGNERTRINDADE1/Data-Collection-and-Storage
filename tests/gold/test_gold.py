@@ -1,6 +1,7 @@
 import io
 from datetime import date, datetime
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -210,6 +211,21 @@ def _silver_objects():
                 "chave_raw": "raw/prices/2026-12-07.json",
             },
         ],
+        date(2026, 12, 25): [
+            {
+                "data": date(2026, 12, 25),
+                "product_id": 101,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": 14.0,
+                "low_price": 13.0,
+                "mid_price": 13.5,
+                "high_price": 15.0,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-25.json",
+            }
+        ],
     }
     exchanges = [
         {
@@ -378,7 +394,7 @@ def test_esquema_gold_tem_seis_tabelas_com_graos_unicos():
     assert tables["dim_produto"].num_rows == 2
     assert tables["dim_colecao"].num_rows == 1
     assert tables["dim_acabamento"].num_rows == 1
-    assert tables["fato_preco_diario"].num_rows == 5
+    assert tables["fato_preco_diario"].num_rows == 6
     for table_name, columns in (
         (
             "fato_preco_diario",
@@ -417,6 +433,117 @@ def test_conversao_asof_usa_fechamento_mais_recente_e_preserva_nulos():
     )
     assert null_price["market_price_usd"] is None
     assert null_price["market_price_brl"] is None
+
+
+def test_asof_join_matches_current_conversion_for_business_weekend_holiday_and_nulls():
+    objects = _silver_objects()
+    tables = build_gold(FakeS3Client(objects), bucket=BUCKET)
+    legacy_rows = tables["fato_preco_diario"].to_pylist()
+    price_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("product_id", pa.int64()),
+            ("acabamento", pa.string()),
+            ("market_price_usd", pa.float64()),
+        ]
+    )
+    prices = pa.Table.from_pylist(
+        [
+            {
+                "data": row["data"],
+                "product_id": row["product_id"],
+                "acabamento": row["acabamento"],
+                "market_price_usd": row["market_price_usd"],
+            }
+            for row in legacy_rows
+        ],
+        schema=price_schema,
+    )
+    silver_quotes = pq.read_table(
+        pa.BufferReader(objects[(BUCKET, SILVER_EXCHANGE_KEY)])
+    ).to_pylist()
+    closing_quotes = [
+        {
+            "data": row["data"],
+            "cotacao_venda": row["cotacao_venda"],
+        }
+        for row in silver_quotes
+        if row["boletim"].startswith("Fechamento")
+    ]
+    quote_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("cotacao_venda", pa.float64()),
+        ]
+    )
+    quotes = pa.Table.from_pylist(closing_quotes, schema=quote_schema)
+
+    connection = duckdb.connect(":memory:")
+    try:
+        connection.register("prices", prices)
+        connection.register("closing_quotes", quotes)
+        asof_rows = connection.execute(
+            """
+            SELECT
+                p.data,
+                p.product_id,
+                p.acabamento,
+                p.market_price_usd,
+                q.cotacao_venda,
+                q.data AS data_ptax,
+                CASE
+                    WHEN p.market_price_usd IS NOT NULL
+                         AND q.cotacao_venda IS NOT NULL
+                    THEN p.market_price_usd * q.cotacao_venda
+                    ELSE NULL
+                END AS market_price_brl
+            FROM prices AS p
+            ASOF LEFT JOIN closing_quotes AS q
+                ON p.data >= q.data
+            ORDER BY p.data, p.product_id, p.acabamento
+            """
+        ).fetchall()
+    finally:
+        connection.close()
+
+    legacy_result = [
+        (
+            row["data"],
+            row["product_id"],
+            row["acabamento"],
+            row["market_price_usd"],
+            row["cotacao_aplicada"],
+            row["data_ptax"],
+            row["market_price_brl"],
+        )
+        for row in legacy_rows
+    ]
+    assert asof_rows == legacy_result
+
+    results_by_date = {
+        row[0]: row
+        for row in asof_rows
+        if row[1] == 101
+    }
+    assert results_by_date[date(2026, 12, 3)][4:7] == (None, None, None)
+    assert results_by_date[date(2026, 12, 4)][4:7] == (
+        5.0,
+        date(2026, 12, 4),
+        50.0,
+    )
+    assert results_by_date[date(2026, 12, 5)][4:7] == (
+        5.0,
+        date(2026, 12, 4),
+        55.0,
+    )
+    assert results_by_date[date(2026, 12, 25)][4:7] == (
+        6.0,
+        date(2026, 12, 7),
+        84.0,
+    )
+    null_price = next(row for row in asof_rows if row[1] == 102)
+    assert null_price[3] is None
+    assert null_price[6] is None
 
 
 def test_rastreabilidade_preserva_chaves_datas_e_cdi_zero_sem_taxa():
