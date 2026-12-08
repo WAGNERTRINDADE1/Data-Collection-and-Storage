@@ -478,7 +478,8 @@ def build_silver(
         for bulletin in bulletins:
             if (
                 not isinstance(bulletin, Mapping)
-                or bulletin.get("tipoBoletim") != "Fechamento"
+                or not isinstance(bulletin.get("tipoBoletim"), str)
+                or not bulletin["tipoBoletim"].startswith("Fechamento")
             ):
                 continue
             validation_data = {
@@ -486,7 +487,7 @@ def build_silver(
                 "cotacao_compra": bulletin.get("cotacaoCompra"),
                 "cotacao_venda": bulletin.get("cotacaoVenda"),
                 "data_hora_cotacao": bulletin.get("dataHoraCotacao"),
-                "boletim": bulletin.get("tipoBoletim"),
+                "boletim": "Fechamento",
                 "chave_raw": ptax_key,
             }
             exchange_model = _validate_record(

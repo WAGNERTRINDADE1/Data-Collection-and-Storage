@@ -2,6 +2,7 @@ import io
 import json
 import logging
 from datetime import date
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -11,6 +12,9 @@ from src.tcg_pipeline.silver import build_silver
 
 BUCKET = "test-bucket"
 DATES = ("2026-12-06", "2026-12-07")
+PTAX_FIXTURE_PATH = (
+    Path(__file__).parents[1] / "fixtures" / "ptax_2026-12-07.json"
+)
 
 
 def _json_bytes(payload):
@@ -150,7 +154,7 @@ def _raw_objects():
     }
     ptax = {
         "2026-12-06": {"value": [_ptax_record("Abertura")]},
-        "2026-12-07": {"value": [_ptax_record("Fechamento")]},
+        "2026-12-07": json.loads(PTAX_FIXTURE_PATH.read_text(encoding="utf-8")),
     }
     cdi = {
         "2026-12-06": [
@@ -334,10 +338,18 @@ def test_build_silver_from_raw_writes_contract_paths_and_schemas(caplog):
         ]
     )
     exchanges = exchange_table.to_pylist()
+    closing_bulletin = next(
+        bulletin
+        for bulletin in json.loads(
+            PTAX_FIXTURE_PATH.read_text(encoding="utf-8")
+        )["value"]
+        if bulletin["tipoBoletim"].startswith("Fechamento")
+    )
     assert len(exchanges) == 1
     assert exchanges[0]["data"] == date(2026, 12, 7)
     assert exchanges[0]["boletim"] == "Fechamento"
-    assert exchanges[0]["cotacao_compra"] == 5.8
+    assert exchanges[0]["cotacao_compra"] == closing_bulletin["cotacaoCompra"]
+    assert exchanges[0]["cotacao_venda"] == closing_bulletin["cotacaoVenda"]
     assert exchanges[0]["chave_raw"].endswith("/cotacao.json")
 
     cdi_table = _read_parquet(client, cdi_key)

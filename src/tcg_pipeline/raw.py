@@ -211,7 +211,8 @@ def replace_empty_ptax_if_corrected(
         return PtaxCorrectionStatus.OBJECT_NOT_EMPTY
 
     has_closing_bulletin = any(
-        bulletin.get("tipoBoletim") == "Fechamento"
+        isinstance(bulletin.get("tipoBoletim"), str)
+        and bulletin["tipoBoletim"].startswith("Fechamento")
         for bulletin in new_value
     )
     if not has_closing_bulletin:

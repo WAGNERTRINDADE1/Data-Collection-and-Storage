@@ -2,6 +2,7 @@ import hashlib
 import io
 import logging
 from datetime import date
+from pathlib import Path
 
 import pytest
 from botocore.exceptions import ClientError
@@ -84,6 +85,9 @@ PTAX_WITH_BULLETINS_BODY = (
 PTAX_PARTIAL_BULLETINS_BODY = (
     b'{"value":[{"tipoBoletim":"Abertura"},'
     b'{"tipoBoletim":"Intermediario"}]}'
+)
+PTAX_FIXTURE_PATH = (
+    Path(__file__).parents[1] / "fixtures" / "ptax_2026-12-07.json"
 )
 
 
@@ -237,6 +241,22 @@ def test_fix_ptax_does_not_replace_until_closing_bulletin_exists():
     assert replaced is PtaxCorrectionStatus.NO_CLOSING_BULLETIN
     assert client.objects[("test-bucket", PTAX_KEY)] == EMPTY_PTAX_BODY
     assert client.put_calls == []
+
+
+def test_fix_ptax_accepts_real_closing_bulletin_fixture():
+    client = FakeS3Client()
+    client.objects[("test-bucket", PTAX_KEY)] = EMPTY_PTAX_BODY
+    fixture_body = PTAX_FIXTURE_PATH.read_bytes()
+
+    replaced = replace_empty_ptax_if_corrected(
+        client,
+        bucket="test-bucket",
+        key=PTAX_KEY,
+        body=fixture_body,
+    )
+
+    assert replaced is PtaxCorrectionStatus.CORRECTED
+    assert client.objects[("test-bucket", PTAX_KEY)] == fixture_body
 
 
 @pytest.mark.parametrize(
