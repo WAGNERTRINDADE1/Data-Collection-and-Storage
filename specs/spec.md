@@ -54,11 +54,11 @@
 
 **Descrição:** A silver contém:
 
-- `cambio_diario`: `data` DATE, `cotacao_compra` DOUBLE, `cotacao_venda` DOUBLE, `data_hora_cotacao` TIMESTAMP, `boletim` VARCHAR e `chave_raw` VARCHAR; `boletim` deve identificar `Fechamento`;
+- `cambio_diario`: `data` DATE, `cotacao_compra` DOUBLE, `cotacao_venda` DOUBLE, `data_hora_cotacao` TIMESTAMP, `boletim` VARCHAR e `chave_raw` VARCHAR; selecionar o boletim de fechamento (tipoBoletim começa com `"Fechamento"`) e gravar `boletim` como `"Fechamento"`;
 - `cdi_diario`: `data` DATE, `taxa_dia` DOUBLE (percentual ao dia, como publicada) e `chave_raw` VARCHAR.
 
 **Origem:** `docs/enunciado.md`; OBJ-01 e OBJ-03.
-**Dado** PTAX e CDI coletados, **Quando** um comando valida o esquema e os registros, **Então** os campos/tipos estão corretos, a PTAX é `Fechamento` e as taxas correspondem às datas publicadas.
+**Dado** PTAX e CDI coletados, **Quando** um comando valida o esquema e os registros, **Então** os campos/tipos estão corretos, o boletim de fechamento com tipoBoletim começando com `"Fechamento"` é gravado como `"Fechamento"` na silver e as taxas correspondem às datas publicadas.
 
 ### RF-09 — Colocar registros inválidos em quarentena
 
@@ -95,9 +95,9 @@
 
 ### RF-13 — Corrigir resposta PTAX vazia no raw
 
-**Descrição:** Permitir a correção de `cotacao.json` somente em `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json` quando o objeto existente tem `"value": []` e a nova resposta PTAX para a mesma data contém pelo menos um boletim com `tipoBoletim` igual a `"Fechamento"`. Respostas com boletins parciais, sem `Fechamento`, não autorizam a correção. Substituir o objeto na mesma chave e registrar no log os hashes antigo e novo. Nenhuma outra chave pode ser substituída.
+**Descrição:** Permitir a correção de `cotacao.json` somente em `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json` quando o objeto existente tem `"value": []` e a nova resposta PTAX para a mesma data contém pelo menos um boletim de fechamento (`tipoBoletim` começa com `"Fechamento"`). Respostas com somente abertura e intermediários não autorizam a correção. Substituir o objeto na mesma chave e registrar no log os hashes antigo e novo. Nenhuma outra chave pode ser substituída.
 **Origem:** ADR-003; regra do projeto de corrigir erro gravando novamente na mesma chave.
-**Dado** que o `cotacao.json` PTAX dessa data já existe com `"value": []` e uma nova resposta da fonte contém um boletim com `tipoBoletim` igual a `"Fechamento"`, **Quando** a correção é gravada, **Então** o conteúdo da mesma chave é atualizado, os hashes antigo e novo são registrados no log e todos os demais objetos raw permanecem imutáveis.
+**Dado** que o `cotacao.json` PTAX dessa data já existe com `"value": []` e uma nova resposta da fonte contém um boletim de fechamento (`tipoBoletim` começa com `"Fechamento"`), **Quando** a correção é gravada, **Então** o conteúdo da mesma chave é atualizado, os hashes antigo e novo são registrados no log e todos os demais objetos raw permanecem imutáveis.
 
 ## Requisitos não funcionais
 

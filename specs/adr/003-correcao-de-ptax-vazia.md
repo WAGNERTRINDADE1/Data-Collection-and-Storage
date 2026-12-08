@@ -17,9 +17,9 @@ projeto de corrigir erro por uma nova gravação na chave original. A exceção
 vale somente para
 `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json`, quando o objeto
 existente tem `"value": []` e a nova resposta PTAX da mesma data contém pelo
-menos um boletim com `tipoBoletim` igual a `"Fechamento"`. Respostas com
-boletins de abertura ou intermediários sem `Fechamento` não autorizam a
-correção. Registrar no log os hashes SHA-256 antigo e novo.
+menos um boletim de fechamento (`tipoBoletim` começa com `"Fechamento"`).
+Respostas com somente abertura e intermediários não autorizam a correção.
+Registrar no log os hashes SHA-256 antigo e novo.
 
 Nenhuma outra chave raw pode ser substituída. A correção não se aplica se o
 objeto existente já contém boletins ou se a nova resposta continua vazia.
