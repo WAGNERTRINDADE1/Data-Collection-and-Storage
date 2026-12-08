@@ -1,4 +1,5 @@
 import io
+import logging
 from datetime import date
 
 import pytest
@@ -304,6 +305,57 @@ def test_main_loads_dotenv_and_creates_path_style_s3_client(
     assert captured.out.count("raw/") == 5
     assert "test" not in captured.out
     assert captured.err == ""
+
+
+def test_rebuild_command_loads_env_builds_silver_and_prints_results(
+    monkeypatch, capsys, caplog
+):
+    import src.tcg_pipeline.cli as cli
+    from src.tcg_pipeline.quarantine import log_rejection_counts
+
+    dotenv_calls = []
+    events = []
+    s3 = FakeS3Client()
+    output_keys = [
+        "silver/colecao/group_id=24587/colecao.parquet",
+        "silver/produto/group_id=24587/produto.parquet",
+    ]
+    build_calls = []
+
+    def fake_load_dotenv(*, dotenv_path, override):
+        dotenv_calls.append((dotenv_path, override))
+        events.append("dotenv")
+
+    def fake_create_s3_client():
+        assert events == ["dotenv"]
+        events.append("s3")
+        return s3, "test-bucket"
+
+    def fake_build_silver(s3_client, *, bucket, responsavel):
+        build_calls.append((s3_client, bucket, responsavel))
+        log_rejection_counts({"produto": 2})
+        return output_keys
+
+    monkeypatch.setattr(cli, "load_dotenv", fake_load_dotenv)
+    monkeypatch.setattr(cli, "_create_s3_client", fake_create_s3_client)
+    monkeypatch.setattr(cli, "build_silver", fake_build_silver)
+
+    with caplog.at_level(
+        logging.INFO, logger="src.tcg_pipeline.quarantine"
+    ):
+        exit_code = main(["rebuild", "--responsavel", "Turma"])
+
+    assert exit_code == 0
+    assert dotenv_calls == [(cli.DOTENV_PATH, False)]
+    assert cli.DOTENV_PATH.is_absolute()
+    assert events == ["dotenv", "s3"]
+    assert build_calls == [(s3, "test-bucket", "Turma")]
+    assert capsys.readouterr().out.splitlines() == [
+        "Gravadas:",
+        *[f"  {key}" for key in output_keys],
+    ]
+    assert "table=produto count=2" in caplog.text
+    assert "table=colecao count=0" in caplog.text
 
 
 @pytest.mark.parametrize(

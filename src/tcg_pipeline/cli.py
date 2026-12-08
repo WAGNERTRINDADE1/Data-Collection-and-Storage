@@ -26,6 +26,7 @@ from .raw import (
     put_raw_immutable,
     replace_empty_ptax_if_corrected,
 )
+from .silver import build_silver
 
 
 GROUP_ID = 24587
@@ -282,6 +283,27 @@ def _fix_ptax(cotacao_date: date) -> int:
     return 0
 
 
+def _rebuild_silver(responsavel: str) -> int:
+    try:
+        s3_client, bucket = _create_s3_client()
+    except ValueError as error:
+        LOGGER.error("%s", error)
+        return 2
+
+    output_keys = build_silver(
+        s3_client,
+        bucket=bucket,
+        responsavel=responsavel,
+    )
+    print("Gravadas:")
+    if output_keys:
+        for key in output_keys:
+            print(f"  {key}")
+    else:
+        print("  nenhuma")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tcg_pipeline")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -290,6 +312,8 @@ def _build_parser() -> argparse.ArgumentParser:
     collect_parser.add_argument("--dry-run", action="store_true")
     fix_ptax_parser = subparsers.add_parser("fix-ptax")
     fix_ptax_parser.add_argument("--date", required=True, type=_parse_iso_date)
+    rebuild_parser = subparsers.add_parser("rebuild")
+    rebuild_parser.add_argument("--responsavel", required=True)
     return parser
 
 
@@ -303,6 +327,13 @@ def main(argv: list[str] | None = None) -> int:
             format="%(levelname)s: %(message)s",
         )
         return _fix_ptax(args.date)
+
+    if args.command == "rebuild":
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(levelname)s: %(message)s",
+        )
+        return _rebuild_silver(args.responsavel)
 
     collection_date = args.date if args.date is not None else utc_today()
     tcgcsv_client = TCGCSVClient(timeout=HTTP_TIMEOUT_SECONDS)
