@@ -1,7 +1,9 @@
 from bisect import bisect_right
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
+from pathlib import Path
 import re
+import tempfile
 from typing import Protocol
 
 import duckdb
@@ -104,6 +106,14 @@ class GoldS3Client(Protocol):
     ) -> Mapping[str, object]: ...
 
     def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, object]: ...
+
+    def put_object(
+        self,
+        *,
+        Bucket: str,
+        Key: str,
+        Body: bytes,
+    ) -> Mapping[str, object]: ...
 
 
 def _list_price_keys(
@@ -554,3 +564,63 @@ def build_gold(
         "dim_data": _arrow_table("dim_data", dimension_dates),
         "dim_acabamento": _arrow_table("dim_acabamento", finish_rows),
     }
+
+
+def persist_gold(
+    s3_client: GoldS3Client,
+    tables: Mapping[str, pa.Table],
+    *,
+    bucket: str,
+    duckdb_path: str | Path = "gold.duckdb",
+) -> list[str]:
+    expected_tables = set(GOLD_TABLE_SCHEMAS)
+    if set(tables) != expected_tables:
+        raise ValueError("Gold persistence requires exactly the six gold tables")
+    for table_name, schema in GOLD_TABLE_SCHEMAS.items():
+        if tables[table_name].schema != schema:
+            raise ValueError(f"Gold table {table_name} has an invalid schema")
+
+    temporary_paths = []
+    output_keys = []
+    try:
+        parquet_paths = {}
+        for table_name in GOLD_TABLE_SCHEMAS:
+            key = f"gold/group_id={GROUP_ID}/{table_name}.parquet"
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                prefix="tcg-gold-",
+                suffix=".parquet",
+                delete=False,
+            ) as parquet_file:
+                parquet_path = Path(parquet_file.name)
+                temporary_paths.append(parquet_path)
+                pq.write_table(tables[table_name], parquet_file)
+            parquet_paths[table_name] = parquet_path
+            s3_client.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=parquet_path.read_bytes(),
+            )
+            output_keys.append(key)
+
+        connection = duckdb.connect(str(duckdb_path))
+        try:
+            for table_name, parquet_path in parquet_paths.items():
+                connection.execute(
+                    f'CREATE OR REPLACE TABLE "{table_name}" '
+                    "AS SELECT * FROM read_parquet(?)",
+                    [str(parquet_path)],
+                )
+        finally:
+            connection.close()
+    finally:
+        cleanup_errors = []
+        for parquet_path in temporary_paths:
+            try:
+                parquet_path.unlink(missing_ok=True)
+            except OSError as error:
+                cleanup_errors.append(error)
+        if cleanup_errors:
+            raise cleanup_errors[0]
+
+    return output_keys

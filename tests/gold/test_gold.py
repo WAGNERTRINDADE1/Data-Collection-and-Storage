@@ -1,10 +1,13 @@
 import io
+from collections import Counter
 from datetime import date, datetime
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
+from src.tcg_pipeline import gold
 from src.tcg_pipeline.gold import build_gold
 
 
@@ -26,6 +29,7 @@ class FakeS3Client:
         self.objects = dict(objects)
         self.read_keys = []
         self.listed_prefixes = []
+        self.put_keys = []
 
     def list_objects_v2(
         self,
@@ -50,6 +54,13 @@ class FakeS3Client:
     def get_object(self, *, Bucket, Key):
         self.read_keys.append(Key)
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
+
+    def put_object(self, *, Bucket, Key, Body):
+        assert Bucket == BUCKET
+        assert isinstance(Body, bytes)
+        self.put_keys.append(Key)
+        self.objects[(Bucket, Key)] = Body
+        return {}
 
 
 def _silver_objects():
@@ -577,3 +588,81 @@ def test_rastreabilidade_preserva_chaves_datas_e_cdi_zero_sem_taxa():
         "Booster Box"
     )
     assert tables["dim_colecao"].to_pylist()[0]["serie"] == "Mega Evolution"
+
+
+def test_persist_gold_grava_seis_parquets_e_gera_duckdb_deles(tmp_path):
+    objects = _silver_objects()
+    tables = build_gold(FakeS3Client(objects), bucket=BUCKET)
+    client = FakeS3Client(objects)
+    expected_keys = {
+        f"gold/group_id=24587/{table_name}.parquet"
+        for table_name in tables
+    }
+    for key in expected_keys:
+        client.objects[(BUCKET, key)] = b"old-derived-parquet"
+
+    database_path = tmp_path / "gold.duckdb"
+    written_keys = gold.persist_gold(
+        client,
+        tables,
+        bucket=BUCKET,
+        duckdb_path=database_path,
+    )
+
+    assert set(written_keys) == expected_keys
+    assert set(client.put_keys) == expected_keys
+    assert len(client.put_keys) == len(tables)
+    parquet_tables = {}
+    for table_name, table in tables.items():
+        key = f"gold/group_id=24587/{table_name}.parquet"
+        parquet_table = pq.read_table(
+            pa.BufferReader(client.objects[(BUCKET, key)])
+        )
+        assert parquet_table.equals(table)
+        parquet_tables[table_name] = parquet_table
+
+    connection = duckdb.connect(str(database_path), read_only=True)
+    try:
+        table_names = {
+            row[0] for row in connection.execute("SHOW TABLES").fetchall()
+        }
+        assert table_names == set(tables)
+        for table_name, parquet_table in parquet_tables.items():
+            columns = parquet_table.column_names
+            expected_rows = Counter(
+                tuple(row[column] for column in columns)
+                for row in parquet_table.to_pylist()
+            )
+            actual_rows = Counter(
+                connection.execute(f'SELECT * FROM "{table_name}"').fetchall()
+            )
+            assert actual_rows == expected_rows
+    finally:
+        connection.close()
+    assert not list(tmp_path.glob("tcg-gold-*.parquet"))
+
+
+def test_persist_gold_removes_temporary_parquets_if_duckdb_creation_fails(
+    tmp_path,
+    monkeypatch,
+):
+    objects = _silver_objects()
+    tables = build_gold(FakeS3Client(objects), bucket=BUCKET)
+    client = FakeS3Client(objects)
+    monkeypatch.setattr(gold.tempfile, "tempdir", str(tmp_path))
+
+    def fail_connect(database_path):
+        assert database_path == str(tmp_path / "gold.duckdb")
+        assert len(list(tmp_path.glob("tcg-gold-*.parquet"))) == len(tables)
+        raise RuntimeError("simulated DuckDB failure")
+
+    monkeypatch.setattr(gold.duckdb, "connect", fail_connect)
+    with pytest.raises(RuntimeError, match="simulated DuckDB failure"):
+        gold.persist_gold(
+            client,
+            tables,
+            bucket=BUCKET,
+            duckdb_path=tmp_path / "gold.duckdb",
+        )
+
+    assert not list(tmp_path.iterdir())
