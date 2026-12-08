@@ -1,0 +1,452 @@
+import io
+from datetime import date, datetime
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from src.tcg_pipeline.gold import build_gold
+
+
+BUCKET = "test-bucket"
+SILVER_COLLECTION_KEY = "silver/colecao/group_id=24587/colecao.parquet"
+SILVER_PRODUCT_KEY = "silver/produto/group_id=24587/produto.parquet"
+SILVER_EXCHANGE_KEY = "silver/cambio_diario/group_id=24587/cambio.parquet"
+SILVER_CDI_KEY = "silver/cdi_diario/group_id=24587/cdi.parquet"
+
+
+def _parquet_bytes(rows, schema):
+    output = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), output)
+    return output.getvalue()
+
+
+class FakeS3Client:
+    def __init__(self, objects):
+        self.objects = dict(objects)
+        self.read_keys = []
+        self.listed_prefixes = []
+
+    def list_objects_v2(
+        self,
+        *,
+        Bucket,
+        Prefix,
+        ContinuationToken=None,
+    ):
+        assert Bucket == BUCKET
+        assert ContinuationToken is None
+        self.listed_prefixes.append(Prefix)
+        keys = sorted(
+            key
+            for bucket, key in self.objects
+            if bucket == Bucket and key.startswith(Prefix)
+        )
+        return {
+            "Contents": [{"Key": key} for key in keys],
+            "IsTruncated": False,
+        }
+
+    def get_object(self, *, Bucket, Key):
+        self.read_keys.append(Key)
+        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
+
+
+def _silver_objects():
+    collection_schema = pa.schema(
+        [
+            ("group_id", pa.int64()),
+            ("nome", pa.string()),
+            ("sigla", pa.string()),
+            ("data_lancamento", pa.date32()),
+            ("responsavel", pa.string()),
+        ]
+    )
+    product_schema = pa.schema(
+        [
+            ("product_id", pa.int64()),
+            ("group_id", pa.int64()),
+            ("nome", pa.string()),
+            ("tipo_produto", pa.string()),
+            ("raridade", pa.string()),
+            ("numero", pa.string()),
+            ("image_url", pa.string()),
+            ("url", pa.string()),
+        ]
+    )
+    price_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("product_id", pa.int64()),
+            ("group_id", pa.int64()),
+            ("acabamento", pa.string()),
+            ("market_price", pa.float64()),
+            ("low_price", pa.float64()),
+            ("mid_price", pa.float64()),
+            ("high_price", pa.float64()),
+            ("moeda", pa.string()),
+            ("fonte", pa.string()),
+            ("chave_raw", pa.string()),
+        ]
+    )
+    exchange_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("cotacao_compra", pa.float64()),
+            ("cotacao_venda", pa.float64()),
+            ("data_hora_cotacao", pa.timestamp("us")),
+            ("boletim", pa.string()),
+            ("chave_raw", pa.string()),
+        ]
+    )
+    cdi_schema = pa.schema(
+        [
+            ("data", pa.date32()),
+            ("taxa_dia", pa.float64()),
+            ("chave_raw", pa.string()),
+        ]
+    )
+    collection = [
+        {
+            "group_id": 24587,
+            "nome": "ME03: Perfect Order",
+            "sigla": "POR",
+            "data_lancamento": date(2026, 3, 27),
+            "responsavel": "Turma",
+        }
+    ]
+    products = [
+        {
+            "product_id": 101,
+            "group_id": 24587,
+            "nome": "Example card",
+            "tipo_produto": "carta",
+            "raridade": "Double Rare",
+            "numero": "001/159",
+            "image_url": "https://example.invalid/101.jpg",
+            "url": "https://example.invalid/101",
+        },
+        {
+            "product_id": 102,
+            "group_id": 24587,
+            "nome": "Example Booster Box",
+            "tipo_produto": "selado",
+            "raridade": None,
+            "numero": None,
+            "image_url": "https://example.invalid/102.jpg",
+            "url": "https://example.invalid/102",
+        },
+    ]
+    prices_by_date = {
+        date(2026, 12, 3): [
+            {
+                "data": date(2026, 12, 3),
+                "product_id": 101,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": 2.0,
+                "low_price": 1.5,
+                "mid_price": 1.75,
+                "high_price": 2.25,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-03.json",
+            }
+        ],
+        date(2026, 12, 4): [
+            {
+                "data": date(2026, 12, 4),
+                "product_id": 101,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": 10.0,
+                "low_price": 9.0,
+                "mid_price": 9.5,
+                "high_price": 11.0,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-04.json",
+            }
+        ],
+        date(2026, 12, 5): [
+            {
+                "data": date(2026, 12, 5),
+                "product_id": 101,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": 11.0,
+                "low_price": 10.0,
+                "mid_price": 10.5,
+                "high_price": 12.0,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-05.json",
+            }
+        ],
+        date(2026, 12, 7): [
+            {
+                "data": date(2026, 12, 7),
+                "product_id": 101,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": 12.0,
+                "low_price": 11.0,
+                "mid_price": 11.5,
+                "high_price": 13.0,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-07.json",
+            },
+            {
+                "data": date(2026, 12, 7),
+                "product_id": 102,
+                "group_id": 24587,
+                "acabamento": "Normal",
+                "market_price": None,
+                "low_price": None,
+                "mid_price": None,
+                "high_price": None,
+                "moeda": "USD",
+                "fonte": "tcgcsv",
+                "chave_raw": "raw/prices/2026-12-07.json",
+            },
+        ],
+    }
+    exchanges = [
+        {
+            "data": date(2026, 12, 4),
+            "cotacao_compra": 4.9,
+            "cotacao_venda": 5.0,
+            "data_hora_cotacao": datetime(2026, 12, 4, 17, 0),
+            "boletim": "Fechamento",
+            "chave_raw": "raw/ptax/2026-12-04.json",
+        },
+        {
+            "data": date(2026, 12, 7),
+            "cotacao_compra": 5.4,
+            "cotacao_venda": 5.5,
+            "data_hora_cotacao": datetime(2026, 12, 7, 10, 0),
+            "boletim": "Abertura",
+            "chave_raw": "raw/ptax/2026-12-07.json",
+        },
+        {
+            "data": date(2026, 12, 7),
+            "cotacao_compra": 5.9,
+            "cotacao_venda": 6.0,
+            "data_hora_cotacao": datetime(2026, 12, 7, 17, 0),
+            "boletim": "Fechamento",
+            "chave_raw": "raw/ptax/2026-12-07.json",
+        },
+    ]
+    cdi = [
+        {
+            "data": date(2026, 12, 5),
+            "taxa_dia": 0.05,
+            "chave_raw": "raw/cdi/2026-12-05.json",
+        }
+    ]
+    objects = {
+        (BUCKET, SILVER_COLLECTION_KEY): _parquet_bytes(
+            collection,
+            collection_schema,
+        ),
+        (BUCKET, SILVER_PRODUCT_KEY): _parquet_bytes(products, product_schema),
+        (BUCKET, SILVER_EXCHANGE_KEY): _parquet_bytes(
+            exchanges,
+            exchange_schema,
+        ),
+        (BUCKET, SILVER_CDI_KEY): _parquet_bytes(cdi, cdi_schema),
+    }
+    for price_date, rows in prices_by_date.items():
+        key = (
+            "silver/preco_diario/group_id=24587/"
+            f"data={price_date.isoformat()}/preco.parquet"
+        )
+        objects[(BUCKET, key)] = _parquet_bytes(rows, price_schema)
+    return objects
+
+
+def _built_gold():
+    client = FakeS3Client(_silver_objects())
+    return build_gold(client, bucket=BUCKET), client
+
+
+def _assert_unique(table, columns):
+    rows = table.select(columns).to_pylist()
+    keys = [tuple(row[column] for column in columns) for row in rows]
+    assert len(keys) == len(set(keys))
+
+
+def test_esquema_gold_tem_seis_tabelas_com_graos_unicos():
+    tables, _ = _built_gold()
+
+    assert set(tables) == {
+        "fato_preco_diario",
+        "fato_cambio_diario",
+        "dim_produto",
+        "dim_colecao",
+        "dim_data",
+        "dim_acabamento",
+    }
+    assert tables["fato_preco_diario"].schema == pa.schema(
+        [
+            ("data", pa.date32()),
+            ("product_id", pa.int64()),
+            ("group_id", pa.int64()),
+            ("acabamento", pa.string()),
+            ("market_price_usd", pa.float64()),
+            ("low_price_usd", pa.float64()),
+            ("mid_price_usd", pa.float64()),
+            ("high_price_usd", pa.float64()),
+            ("market_price_brl", pa.float64()),
+            ("cotacao_aplicada", pa.float64()),
+            ("data_ptax", pa.date32()),
+            ("chave_raw", pa.string()),
+        ]
+    )
+    assert tables["fato_cambio_diario"].schema == pa.schema(
+        [
+            ("data", pa.date32()),
+            ("cotacao_compra", pa.float64()),
+            ("cotacao_venda", pa.float64()),
+            ("data_ptax", pa.date32()),
+            ("data_hora_cotacao", pa.timestamp("us")),
+            ("taxa_cdi", pa.float64()),
+            ("chave_ptax_raw", pa.string()),
+            ("chave_cdi_raw", pa.string()),
+        ]
+    )
+    assert tables["dim_produto"].schema.names == [
+        "group_id",
+        "product_id",
+        "nome",
+        "tipo_produto",
+        "raridade",
+        "numero",
+        "image_url",
+        "url",
+        "categoria_selado",
+    ]
+    assert tables["dim_produto"].schema == pa.schema(
+        [
+            ("group_id", pa.int64()),
+            ("product_id", pa.int64()),
+            ("nome", pa.string()),
+            ("tipo_produto", pa.string()),
+            ("raridade", pa.string()),
+            ("numero", pa.string()),
+            ("image_url", pa.string()),
+            ("url", pa.string()),
+            ("categoria_selado", pa.string()),
+        ]
+    )
+    assert tables["dim_colecao"].schema.names == [
+        "group_id",
+        "nome",
+        "sigla",
+        "data_lancamento",
+        "responsavel",
+        "serie",
+    ]
+    assert tables["dim_colecao"].schema == pa.schema(
+        [
+            ("group_id", pa.int64()),
+            ("nome", pa.string()),
+            ("sigla", pa.string()),
+            ("data_lancamento", pa.date32()),
+            ("responsavel", pa.string()),
+            ("serie", pa.string()),
+        ]
+    )
+    assert tables["dim_data"].schema.names == [
+        "data",
+        "dia_semana",
+        "semana",
+        "mes",
+    ]
+    assert tables["dim_data"].schema == pa.schema(
+        [
+            ("data", pa.date32()),
+            ("dia_semana", pa.int16()),
+            ("semana", pa.int16()),
+            ("mes", pa.int16()),
+        ]
+    )
+    assert tables["dim_acabamento"].schema.names == ["acabamento"]
+    assert tables["dim_acabamento"].schema == pa.schema(
+        [("acabamento", pa.string())]
+    )
+    assert tables["dim_produto"].num_rows == 2
+    assert tables["dim_colecao"].num_rows == 1
+    assert tables["dim_acabamento"].num_rows == 1
+    assert tables["fato_preco_diario"].num_rows == 5
+    for table_name, columns in (
+        (
+            "fato_preco_diario",
+            ("data", "group_id", "product_id", "acabamento"),
+        ),
+        ("fato_cambio_diario", ("data",)),
+        ("dim_produto", ("group_id", "product_id")),
+        ("dim_colecao", ("group_id",)),
+        ("dim_data", ("data",)),
+        ("dim_acabamento", ("acabamento",)),
+    ):
+        _assert_unique(tables[table_name], columns)
+
+
+def test_conversao_asof_usa_fechamento_mais_recente_e_preserva_nulos():
+    tables, _ = _built_gold()
+    prices = {
+        row["data"]: row
+        for row in tables["fato_preco_diario"].to_pylist()
+        if row["product_id"] == 101
+    }
+
+    assert prices[date(2026, 12, 3)]["cotacao_aplicada"] is None
+    assert prices[date(2026, 12, 3)]["market_price_brl"] is None
+    assert prices[date(2026, 12, 4)]["cotacao_aplicada"] == 5.0
+    assert prices[date(2026, 12, 4)]["market_price_brl"] == 50.0
+    assert prices[date(2026, 12, 5)]["cotacao_aplicada"] == 5.0
+    assert prices[date(2026, 12, 5)]["data_ptax"] == date(2026, 12, 4)
+    assert prices[date(2026, 12, 5)]["market_price_brl"] == 55.0
+    assert prices[date(2026, 12, 7)]["cotacao_aplicada"] == 6.0
+    assert prices[date(2026, 12, 7)]["market_price_brl"] == 72.0
+    null_price = next(
+        row
+        for row in tables["fato_preco_diario"].to_pylist()
+        if row["product_id"] == 102
+    )
+    assert null_price["market_price_usd"] is None
+    assert null_price["market_price_brl"] is None
+
+
+def test_rastreabilidade_preserva_chaves_datas_e_cdi_zero_sem_taxa():
+    tables, client = _built_gold()
+    fact_price = {
+        row["data"]: row
+        for row in tables["fato_preco_diario"].to_pylist()
+        if row["product_id"] == 101
+    }
+    fact_exchange = {
+        row["data"]: row
+        for row in tables["fato_cambio_diario"].to_pylist()
+    }
+
+    assert fact_price[date(2026, 12, 5)]["chave_raw"] == (
+        "raw/prices/2026-12-05.json"
+    )
+    assert fact_price[date(2026, 12, 5)]["data_ptax"] == date(2026, 12, 4)
+    assert fact_exchange[date(2026, 12, 5)]["chave_ptax_raw"] == (
+        "raw/ptax/2026-12-04.json"
+    )
+    assert fact_exchange[date(2026, 12, 5)]["chave_cdi_raw"] == (
+        "raw/cdi/2026-12-05.json"
+    )
+    assert fact_exchange[date(2026, 12, 5)]["taxa_cdi"] == 0.05
+    assert fact_exchange[date(2026, 12, 6)]["taxa_cdi"] == 0.0
+    assert fact_exchange[date(2026, 12, 6)]["data_ptax"] == date(2026, 12, 4)
+    assert all(key.startswith("silver/") for key in client.read_keys)
+    assert client.listed_prefixes == ["silver/preco_diario/group_id=24587/"]
+    assert tables["dim_produto"].to_pylist()[1]["categoria_selado"] == (
+        "Booster Box"
+    )
+    assert tables["dim_colecao"].to_pylist()[0]["serie"] == "Mega Evolution"
