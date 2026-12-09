@@ -1,3 +1,5 @@
+import secrets
+
 import boto3
 import docker
 import pytest
@@ -11,8 +13,6 @@ from src.tcg_pipeline.raw import RawObjectConflictError, put_raw_immutable
 # MinIO image used by the real-service integration test.
 MINIO_IMAGE = "bitnamilegacy/minio:latest"
 BUCKET = "raw-integration-test"
-ACCESS_KEY = "minio-test-access"
-SECRET_KEY = "minio-test-secret-key"
 RAW_KEY = (
     "raw/tcgplayer/group_id=24587/"
     "data=2026-12-09/products.json"
@@ -30,13 +30,15 @@ def minio_s3_client():
         if "docker_client" in locals():
             docker_client.close()
 
+    access_key = f"minio{secrets.token_hex(8)}"
+    secret_key = secrets.token_urlsafe(24)
     minio_container = MinioContainer(
         MINIO_IMAGE,
-        access_key=ACCESS_KEY,
-        secret_key=SECRET_KEY,
+        access_key=access_key,
+        secret_key=secret_key,
     )
-    minio_container.with_env("MINIO_ROOT_USER", ACCESS_KEY)
-    minio_container.with_env("MINIO_ROOT_PASSWORD", SECRET_KEY)
+    minio_container.with_env("MINIO_ROOT_USER", access_key)
+    minio_container.with_env("MINIO_ROOT_PASSWORD", secret_key)
     minio_container.with_command("server /bitnami/minio/data --address :9000")
 
     try:
@@ -59,8 +61,8 @@ def minio_s3_client():
         client = boto3.client(
             "s3",
             endpoint_url=endpoint_url,
-            aws_access_key_id=ACCESS_KEY,
-            aws_secret_access_key=SECRET_KEY,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
             region_name="us-east-1",
             config=Config(s3={"addressing_style": "path"}),
         )
