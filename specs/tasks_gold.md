@@ -18,9 +18,9 @@ e `./.venv/bin/python -c "import duckdb, streamlit, plotly"` funciona.
 Registrar a decisão de usar `cotacao_venda` e obter revisão das hipóteses de
 acabamento, raridades, dimensões derivadas e preço nulo antes de implementá-las.  
 **Atende:** RF-15, RF-18, RF-19.  
-**Arquivos:** `specs/adr/006-acabamento-por-carta.md`,
-`specs/adr/007-cotacao-venda.md`.  
-**Pronto quando:** `grep -nE 'Decisão:|Alternativas:|RF-15|cotacao_venda' specs/adr/007-cotacao-venda.md`
+**Arquivos:** `docs/adr/006-acabamento-por-carta.md`,
+`docs/adr/007-cotacao-venda.md`.  
+**Pronto quando:** `grep -nE 'Decisão:|Alternativas:|RF-15|cotacao_venda' docs/adr/007-cotacao-venda.md`
 confirma a decisão e alternativas, e o ADR-006 foi revisado pelo aluno.  
 **Commit:** `docs(T-14): registrar decisões da camada gold [RF-15, RF-18, RF-19]`
 

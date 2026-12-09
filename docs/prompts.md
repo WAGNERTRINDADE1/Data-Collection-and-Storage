@@ -77,7 +77,7 @@ de avançar para código.
 ## 6. T-06: ADR da origem da coleção e correção da chave do groups.json
 Prompt enviado: Decidir se os metadados da coleção vêm de `groups.json` no raw
 ou de configuração, registrando contexto, alternativas e consequências.
-Resultado: `specs/adr/001-origem-da-colecao.md`
+Resultado: `docs/adr/001-origem-da-colecao.md`
 Ajustes pedidos depois: corrigir a chave para
 `raw/tcgplayer/group_id=24587/data=AAAA-MM-DD/groups.json` e alinhar RF-01,
 RF-03, T-01 e os passos diários do plano.
@@ -112,7 +112,7 @@ Prompt enviado: Implementar primeiro os testes e depois o comando de coleta,
 com retomada segura, modo dry-run, configuração S3 e continuação após falhas.
 Resultado: `src/tcg_pipeline/cli.py`,
 `tests/unit/test_collection.py`,
-`specs/adr/002-politica-de-repeticao.md`
+`docs/adr/002-politica-de-repeticao.md`
 Ajustes pedidos depois: três tentativas no total, com esperas de 2 e 4
 segundos; a janela CDI cobre os dez dias anteriores até a data da coleta.
 
@@ -130,7 +130,7 @@ Prompt enviado: Autorizar correção apenas da chave PTAX da coleção 24587
 quando o raw existente tem `"value": []` e uma nova resposta da mesma data
 contém boletins, registrando os hashes antigo e novo.
 Resultado: `specs/spec.md`, `specs/plan.md`, `specs/tasks.md`,
-`specs/adr/003-correcao-de-ptax-vazia.md`, `AGENTS.md`
+`docs/adr/003-correcao-de-ptax-vazia.md`, `AGENTS.md`
 Ajustes pedidos depois: nenhuma outra chave raw pode ser substituída; alinhar
 o `AGENTS.md` com essa exceção estrita.
 

@@ -45,8 +45,8 @@ Configurar o workflow diário no GitHub Actions para 21:00 UTC e mapear GitHub A
 
 Decidir se `colecao` será preenchida a partir de `groups.json` no raw ou de metadados de configuração e registrar alternativas e justificativa em ADR.<br>
 **Atende:** RF-06, RF-10, RNF-01.<br>
-**Arquivos:** `specs/adr/001-origem-da-colecao.md`.<br>
-**Pronto quando:** `grep -E 'Decisão:|Alternativas:|RF-06|RF-10' specs/adr/001-origem-da-colecao.md` encontra a decisão, opções e requisitos relacionados.
+**Arquivos:** `docs/adr/001-origem-da-colecao.md`.<br>
+**Pronto quando:** `grep -E 'Decisão:|Alternativas:|RF-06|RF-10' docs/adr/001-origem-da-colecao.md` encontra a decisão, opções e requisitos relacionados.
 
 ### T-07 — Validar modelos da silver
 
