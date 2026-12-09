@@ -186,6 +186,8 @@ def test_dashboard_data_functions_keep_brl_decomposition_and_indices():
     assert brl_high["nome"] == "Gaining card"
     assert brl_high["image_url"].endswith("301.jpg")
     assert brl_high["url"].endswith("/301")
+    assert brl_high["chave_raw_inicial"] == "raw/301/2026-12-01.json"
+    assert brl_high["chave_raw_final"] == "raw/301/2026-12-02.json"
     assert brl_high["preco_inicial"] == pytest.approx(50.0)
     assert brl_high["preco_final"] == pytest.approx(66.0)
     assert usd_high["preco_inicial"] == pytest.approx(10.0)
@@ -213,7 +215,9 @@ def test_dashboard_data_functions_keep_brl_decomposition_and_indices():
         and row["data"] == date(2026, 12, 2)
     )
     assert sealed_end["indice_base_100"] == pytest.approx(121.0)
+    assert sealed_end["quantidade_coorte"] == 1
     assert card_end["indice_base_100"] == pytest.approx(121.0)
+    assert card_end["quantidade_coorte"] == 1
 
     question_4 = get_pergunta_4_data(connection)
     assert sum(
@@ -221,6 +225,7 @@ def test_dashboard_data_functions_keep_brl_decomposition_and_indices():
         for row in question_4["participacao_por_raridade"]
     ) == pytest.approx(100.0)
     assert question_4["total_cartas_consideradas"] == 3
+    assert question_4["coorte_d0"] == 3
     assert question_4["cartas_necessarias_80"] is not None
 
     limits = get_limites_data(connection)

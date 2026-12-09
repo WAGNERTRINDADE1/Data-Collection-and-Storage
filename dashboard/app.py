@@ -83,6 +83,12 @@ def _format_percent(value: float | None) -> str:
     return "—" if value is None else f"{value:+.2f}%"
 
 
+def _format_period(start_date: Any, end_date: Any) -> str:
+    if start_date is None or end_date is None:
+        return "Período indisponível"
+    return f"{start_date:%d/%m/%Y} a {end_date:%d/%m/%Y}"
+
+
 def _render_ranking(items: Sequence[dict[str, Any]], currency: str) -> None:
     if not items:
         st.info("Não há cartas neste ranking para o período disponível.")
@@ -109,6 +115,10 @@ def _render_ranking(items: Sequence[dict[str, Any]], currency: str) -> None:
                     f"{item['raridade'] or 'Raridade não informada'}"
                     f" · {item['acabamento']}"
                 )
+                st.caption(
+                    "Período da carta: "
+                    f"{_format_period(item['data_inicial'], item['data_final'])}"
+                )
                 decomposition = "  ·  ".join(
                     f"{component_labels[part['componente']]} "
                     f"{_format_money(part['valor_brl'], 'BRL')} "
@@ -116,6 +126,11 @@ def _render_ranking(items: Sequence[dict[str, Any]], currency: str) -> None:
                     for part in item["decomposicao_brl"]
                 )
                 st.caption(f"Decomposição em BRL: {decomposition}")
+                with st.expander("Origem do dado"):
+                    st.caption(f"Preço inicial · {item['data_inicial']}")
+                    st.code(item["chave_raw_inicial"] or "Chave raw indisponível")
+                    st.caption(f"Preço final · {item['data_final']}")
+                    st.code(item["chave_raw_final"] or "Chave raw indisponível")
             with price_column:
                 st.caption(
                     f"{_format_money(item['preco_inicial'], currency)}"
@@ -237,7 +252,9 @@ st.caption("Mercado e composição da coleção · perguntas 1, 2 e 4")
 
 st.header("1 · Altas e baixas")
 st.caption(
-    f"Preços exibidos em {currency}; percentuais e decomposição calculados em BRL."
+    f"Período: {_format_period(data_limits['data_inicial'], data_limits['data_final'])}. "
+    f"Filtros: só cartas, sem Code Card e acima de US$ 1 em D0. "
+    f"Preços exibidos em {currency}; percentuais e decomposição em BRL."
 )
 high_tab, low_tab = st.tabs(["Maiores altas", "Maiores baixas"])
 with high_tab:
@@ -247,10 +264,34 @@ with low_tab:
 
 st.divider()
 st.header("2 · Evolução dos índices")
+sealed_cohort = next(
+    (row["quantidade_coorte"] for row in question_2 if row["serie"] == "selados"),
+    0,
+)
+card_cohort = next(
+    (
+        row["quantidade_coorte"]
+        for row in question_2
+        if row["serie"] == "cartas_double_rare_ou_superior"
+    ),
+    0,
+)
+st.caption(
+    f"Período: {_format_period(data_limits['data_inicial'], data_limits['data_final'])}. "
+    "Acabamento por produto fixado em D0: maior preço USD; empate pelo menor "
+    "acabamento. Coortes fixas: "
+    f"{sealed_cohort} selados e {card_cohort} cartas Double Rare+."
+)
 st.plotly_chart(_question_2_chart(question_2), width="stretch")
 
 st.divider()
 st.header("4 · Concentração por raridade")
+st.caption(
+    f"Período: {_format_period(data_limits['data_inicial'], data_limits['data_final'])}; "
+    "valor medido no último dia. Acabamento por carta fixado em D0: maior "
+    "preço USD; empate pelo menor acabamento. Coorte elegível em D0: "
+    f"{question_4['coorte_d0']} cartas."
+)
 chart_column, count_column = st.columns([3.2, 1.0], vertical_alignment="center")
 with chart_column:
     st.plotly_chart(

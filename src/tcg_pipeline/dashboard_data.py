@@ -54,6 +54,28 @@ def _normalize_currency(currency: Currency) -> Currency:
     return normalized
 
 
+def _raw_price_key(
+    connection: duckdb.DuckDBPyConnection,
+    *,
+    group_id: int,
+    product_id: int,
+    acabamento: str,
+    price_date: Any,
+) -> str | None:
+    row = connection.execute(
+        """
+        SELECT chave_raw
+        FROM fato_preco_diario
+        WHERE group_id = ?
+            AND product_id = ?
+            AND acabamento = ?
+            AND data = ?
+        """,
+        [group_id, product_id, acabamento, price_date],
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
 def get_pergunta_1_data(
     connection: duckdb.DuckDBPyConnection,
     *,
@@ -67,6 +89,20 @@ def get_pergunta_1_data(
     for record in records:
         initial_price = record[f"preco_inicial_{price_suffix}"]
         final_price = record[f"preco_final_{price_suffix}"]
+        initial_raw_key = _raw_price_key(
+            connection,
+            group_id=record["group_id"],
+            product_id=record["product_id"],
+            acabamento=record["acabamento"],
+            price_date=record["data_inicial"],
+        )
+        final_raw_key = _raw_price_key(
+            connection,
+            group_id=record["group_id"],
+            product_id=record["product_id"],
+            acabamento=record["acabamento"],
+            price_date=record["data_final"],
+        )
         rankings["altas" if record["ranking"] == "alta" else "baixas"].append(
             {
                 "product_id": record["product_id"],
@@ -77,6 +113,8 @@ def get_pergunta_1_data(
                 "url": record["url"],
                 "data_inicial": record["data_inicial"],
                 "data_final": record["data_final"],
+                "chave_raw_inicial": initial_raw_key,
+                "chave_raw_final": final_raw_key,
                 "moeda": currency,
                 "preco_inicial": initial_price,
                 "preco_final": final_price,
@@ -147,11 +185,44 @@ def get_pergunta_4_data(
         (record for record in records if record["resultado"] == "resumo_80"),
         {},
     )
+    cohort_d0 = connection.execute(
+        """
+        WITH d0 AS (
+            SELECT MIN(data) AS data
+            FROM fato_preco_diario
+            WHERE market_price_usd IS NOT NULL
+        ),
+        ranked_d0_finishes AS (
+            SELECT
+                price.group_id,
+                price.product_id,
+                price.acabamento,
+                ROW_NUMBER() OVER (
+                    PARTITION BY price.group_id, price.product_id
+                    ORDER BY price.market_price_usd DESC, price.acabamento ASC
+                ) AS finish_rank
+            FROM fato_preco_diario AS price
+            CROSS JOIN d0
+            WHERE price.data = d0.data
+                AND price.market_price_usd IS NOT NULL
+        )
+        SELECT COUNT(*)
+        FROM ranked_d0_finishes AS selected
+        JOIN dim_produto AS product
+            ON product.group_id = selected.group_id
+            AND product.product_id = selected.product_id
+        WHERE selected.finish_rank = 1
+            AND product.tipo_produto = 'carta'
+            AND product.raridade IS NOT NULL
+            AND product.raridade <> 'Code Card'
+        """
+    ).fetchone()[0]
     return {
         "participacao_por_raridade": rarity_rows,
         "cartas_80": cards_for_80,
         "cartas_necessarias_80": summary.get("cartas_necessarias_80"),
         "total_cartas_consideradas": summary.get("total_cartas_consideradas", 0),
+        "coorte_d0": cohort_d0,
     }
 
 
