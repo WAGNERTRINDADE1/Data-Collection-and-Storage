@@ -18,10 +18,12 @@ cotação utilizada em `cotacao_aplicada` e a data do boletim em `data_ptax`.
 
 ## Alternativas:
 
-- Usar `cotacao_compra`. Rejeitada em favor da cotação de venda definida para
-  a conversão do preço em reais.
-- Usar a média de `cotacao_compra` e `cotacao_venda`. Rejeitada porque não
-  representa a cotação de venda definida para essa conversão.
+- Usar `cotacao_compra`. Rejeitada porque o exemplo da seção "Conversão para
+  reais" do enunciado multiplica o preço em dólar pela `cotacao_venda`, e na
+  seção "Desafio: a carteira do colecionador" quem compra uma carta compra
+  dólar pela cotação de venda.
+- Usar a média de `cotacao_compra` e `cotacao_venda`. Rejeitada pelos mesmos
+  motivos: a média das duas não é a regra do projeto.
 - Usar somente a PTAX da mesma data do preço. Rejeitada porque deixa sem
   cotação preços de sábado, domingo e feriado, mesmo havendo fechamento
   anterior disponível.

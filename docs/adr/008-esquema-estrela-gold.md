@@ -40,8 +40,10 @@ Modelar a gold como esquema estrela, com duas tabelas fato e quatro dimensões
 - `fato_cambio_diario`: dia de calendário.
 - `dim_produto`, `dim_colecao`, `dim_data` e `dim_acabamento`.
 
-O DuckDB lê as tabelas a partir de Parquet no lake, pela extensão `httpfs`
-(enunciado, seção "Lakehouse e modelagem dimensional"). A conversão para reais
+As tabelas são gravadas em Parquet no lake e o DuckDB as consulta. O enunciado
+(seção "Lakehouse e modelagem dimensional") prevê a leitura direta do Parquet
+pela extensão `httpfs`; a implementação difere disso, como registra a seção
+"Desvio em relação ao enunciado". A conversão para reais
 segue RF-15, o ADR-007 e a regra da última cotação conhecida (enunciado, seção
 "Conversão para reais"): `market_price_brl` fica no fato junto com a cotação
 aplicada e `data_ptax`.
@@ -73,8 +75,24 @@ Hipóteses desta decisão, porque o enunciado não as define:
   `data_lancamento` em `dim_colecao`, e não armazenados (enunciado, seção
   "Lakehouse e modelagem dimensional").
 - As perguntas 3 e 5 usam os dados da turma (enunciado, seção "As cinco
-  perguntas iniciais"), e a carteira também (enunciado, seção "Desafio: a
-  carteira do colecionador"). Eles dependeriam de ler a silver de todas as
-  coleções, o que está fora desta entrega.
+  perguntas iniciais") e dependem da silver de todas as coleções. A carteira
+  usa a silver da própria coleção e publica o resultado em
+  `gold_turma/carteira`; quem lê o resultado de todos os alunos é o placar da
+  turma (enunciado, seção "Desafio: a carteira do colecionador"). Tudo isso
+  está fora desta entrega.
 - `categoria_selado`, `serie` e os nomes e tipos exatos das colunas são
   hipóteses e podem mudar após a revisão.
+- O dashboard depende de rodar o rebuild antes (ver "Desvio em relação ao
+  enunciado").
+
+## Desvio em relação ao enunciado
+
+O enunciado (seção "Lakehouse e modelagem dimensional") cita Parquet no lake
+lido pelo DuckDB com a extensão `httpfs`. A implementação lê a silver com
+boto3 e PyArrow, grava as seis tabelas em Parquet em `gold/group_id=24587/` e
+deriva um `gold.duckdb` local, que o dashboard lê em modo somente leitura.
+
+- **Motivo:** o dashboard não recebe credenciais do lake (`specs/plan_gold.md`)
+  e a reconstrução é um comando só.
+- **Custo:** o dashboard depende de rodar o rebuild antes; sem ele, não há
+  `gold.duckdb` para ler.
