@@ -7,3 +7,5 @@ pytest
 duckdb
 streamlit
 plotly
+testcontainers[minio]
+vcrpy
