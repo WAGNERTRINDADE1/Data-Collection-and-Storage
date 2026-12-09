@@ -33,7 +33,7 @@ _RAW_KEY_PATTERN = re.compile(
 
 _COLECAO_SCHEMA = pa.schema(
     [
-        ("group_id", pa.int64()),
+        ("group_id", pa.int32()),
         ("nome", pa.string()),
         ("sigla", pa.string()),
         ("data_lancamento", pa.date32()),
@@ -42,8 +42,8 @@ _COLECAO_SCHEMA = pa.schema(
 )
 _PRODUTO_SCHEMA = pa.schema(
     [
-        ("product_id", pa.int64()),
-        ("group_id", pa.int64()),
+        ("product_id", pa.int32()),
+        ("group_id", pa.int32()),
         ("nome", pa.string()),
         ("tipo_produto", pa.string()),
         ("raridade", pa.string()),
@@ -55,8 +55,8 @@ _PRODUTO_SCHEMA = pa.schema(
 _PRECO_DIARIO_SCHEMA = pa.schema(
     [
         ("data", pa.date32()),
-        ("product_id", pa.int64()),
-        ("group_id", pa.int64()),
+        ("product_id", pa.int32()),
+        ("group_id", pa.int32()),
         ("acabamento", pa.string()),
         ("market_price", pa.float64()),
         ("low_price", pa.float64()),

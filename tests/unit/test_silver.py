@@ -240,7 +240,7 @@ def test_build_silver_from_raw_writes_contract_paths_and_schemas(caplog):
     collection = _read_parquet(client, collection_key)
     assert collection.schema == pa.schema(
         [
-            ("group_id", pa.int64()),
+            ("group_id", pa.int32()),
             ("nome", pa.string()),
             ("sigla", pa.string()),
             ("data_lancamento", pa.date32()),
@@ -260,8 +260,8 @@ def test_build_silver_from_raw_writes_contract_paths_and_schemas(caplog):
     product_table = _read_parquet(client, product_key)
     assert product_table.schema == pa.schema(
         [
-            ("product_id", pa.int64()),
-            ("group_id", pa.int64()),
+            ("product_id", pa.int32()),
+            ("group_id", pa.int32()),
             ("nome", pa.string()),
             ("tipo_produto", pa.string()),
             ("raridade", pa.string()),
@@ -302,8 +302,8 @@ def test_build_silver_from_raw_writes_contract_paths_and_schemas(caplog):
     assert first_day_prices.schema == pa.schema(
         [
             ("data", pa.date32()),
-            ("product_id", pa.int64()),
-            ("group_id", pa.int64()),
+            ("product_id", pa.int32()),
+            ("group_id", pa.int32()),
             ("acabamento", pa.string()),
             ("market_price", pa.float64()),
             ("low_price", pa.float64()),
@@ -367,3 +367,69 @@ def test_build_silver_from_raw_writes_contract_paths_and_schemas(caplog):
         (date(2026, 12, 7), 0.07),
     ]
     assert "table=produto count=1" in caplog.text
+
+
+def test_silver_arrow_schemas_match_documented_contract():
+    raw_objects, _ = _raw_objects()
+    client = FakeS3Client(raw_objects)
+    build_silver(client, bucket=BUCKET, responsavel="Turma")
+
+    contract = {
+        "colecao": [
+            ("group_id", pa.int32()),
+            ("nome", pa.string()),
+            ("sigla", pa.string()),
+            ("data_lancamento", pa.date32()),
+            ("responsavel", pa.string()),
+        ],
+        "produto": [
+            ("product_id", pa.int32()),
+            ("group_id", pa.int32()),
+            ("nome", pa.string()),
+            ("tipo_produto", pa.string()),
+            ("raridade", pa.string()),
+            ("numero", pa.string()),
+            ("image_url", pa.string()),
+            ("url", pa.string()),
+        ],
+        "preco_diario": [
+            ("data", pa.date32()),
+            ("product_id", pa.int32()),
+            ("group_id", pa.int32()),
+            ("acabamento", pa.string()),
+            ("market_price", pa.float64()),
+            ("low_price", pa.float64()),
+            ("mid_price", pa.float64()),
+            ("high_price", pa.float64()),
+            ("moeda", pa.string()),
+            ("fonte", pa.string()),
+            ("chave_raw", pa.string()),
+        ],
+        "cambio_diario": [
+            ("data", pa.date32()),
+            ("cotacao_compra", pa.float64()),
+            ("cotacao_venda", pa.float64()),
+            ("data_hora_cotacao", pa.timestamp("us")),
+            ("boletim", pa.string()),
+            ("chave_raw", pa.string()),
+        ],
+        "cdi_diario": [
+            ("data", pa.date32()),
+            ("taxa_dia", pa.float64()),
+            ("chave_raw", pa.string()),
+        ],
+    }
+    table_keys = {
+        "colecao": "silver/colecao/group_id=24587/colecao.parquet",
+        "produto": "silver/produto/group_id=24587/produto.parquet",
+        "preco_diario": (
+            f"silver/preco_diario/group_id=24587/data={DATES[0]}/preco.parquet"
+        ),
+        "cambio_diario": "silver/cambio_diario/group_id=24587/cambio.parquet",
+        "cdi_diario": "silver/cdi_diario/group_id=24587/cdi.parquet",
+    }
+
+    for table_name, expected_columns in contract.items():
+        actual_columns = list(_read_parquet(client, table_keys[table_name]).schema)
+        actual_contract = [(field.name, field.type) for field in actual_columns]
+        assert actual_contract == expected_columns, table_name
