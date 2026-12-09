@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from src.tcg_pipeline.queries import query_pergunta_1
+from src.tcg_pipeline.queries import query_pergunta_1, query_pergunta_2
 
 
 def _price_row(product_id, price_date, price_usd, quote):
@@ -172,5 +172,141 @@ def test_pergunta_1_rankings_decomposition_and_filters(monkeypatch, tmp_path):
     assert known_card["variacao_cambio_percentual"] == pytest.approx(5.0)
     assert known_card["variacao_cruzado_percentual"] == pytest.approx(0.5)
     assert known_card["variacao_total_percentual"] == pytest.approx(15.5)
+
+    connection.close()
+
+
+def _pergunta_2_database():
+    connection = duckdb.connect(":memory:")
+    connection.execute(
+        """
+        CREATE TABLE dim_produto (
+            group_id BIGINT,
+            product_id BIGINT,
+            nome VARCHAR,
+            tipo_produto VARCHAR,
+            raridade VARCHAR,
+            image_url VARCHAR,
+            url VARCHAR
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE fato_preco_diario (
+            data DATE,
+            product_id BIGINT,
+            group_id BIGINT,
+            acabamento VARCHAR,
+            market_price_usd DOUBLE,
+            market_price_brl DOUBLE,
+            cotacao_aplicada DOUBLE,
+            data_ptax DATE
+        )
+        """
+    )
+    connection.execute("CREATE TABLE dim_data (data DATE)")
+
+    products = [
+        (24587, 1, "Sealed Alpha", "selado", None, None, None),
+        (24587, 2, "Sealed Beta", "selado", None, None, None),
+        (24587, 3, "Double Rare", "carta", "Double Rare", None, None),
+        (24587, 4, "Ultra Rare", "carta", "Ultra Rare", None, None),
+        (24587, 5, "Starts Later", "carta", "Ultra Rare", None, None),
+        (24587, 6, "Code Card", "carta", "Code Card", None, None),
+    ]
+    dates = [date(2026, 12, day) for day in (1, 2, 3)]
+    prices = []
+
+    def add_price(product_id, price_date, finish, price_usd):
+        quote = 5.0
+        prices.append(
+            (
+                price_date,
+                product_id,
+                24587,
+                finish,
+                price_usd,
+                price_usd * quote if price_usd is not None else None,
+                quote,
+                price_date,
+            )
+        )
+
+    price_rows = {
+        1: {
+            1: {"Normal": 20.0, "Foil": 30.0},
+            2: {"Foil": None, "Normal": 100.0},
+            3: {"Foil": 45.0, "Normal": 100.0},
+        },
+        2: {
+            1: {"Alpha": 10.0, "Beta": 10.0},
+            2: {"Alpha": 20.0, "Beta": 200.0},
+            3: {"Alpha": 15.0, "Beta": 200.0},
+        },
+        3: {
+            1: {"Foil": 10.0, "Normal": 8.0},
+            2: {"Foil": 12.0, "Normal": 100.0},
+            3: {"Foil": 14.0, "Normal": 100.0},
+        },
+        4: {
+            1: {"A-etched": 2.0, "Normal": 2.0},
+            2: {"A-etched": None, "Normal": 100.0},
+            3: {"A-etched": 3.0, "Normal": 100.0},
+        },
+        5: {
+            1: {"Normal": None},
+            2: {"Normal": 100.0},
+            3: {"Normal": 100.0},
+        },
+        6: {
+            1: {"Normal": 100.0},
+            2: {"Normal": 200.0},
+            3: {"Normal": 300.0},
+        },
+    }
+    for product_id, rows_by_day in price_rows.items():
+        for day, finishes in rows_by_day.items():
+            for finish, price_usd in finishes.items():
+                add_price(product_id, dates[day - 1], finish, price_usd)
+
+    connection.executemany(
+        "INSERT INTO dim_produto VALUES (?, ?, ?, ?, ?, ?, ?)", products
+    )
+    connection.executemany(
+        "INSERT INTO fato_preco_diario VALUES (?, ?, ?, ?, ?, ?, ?, ?)", prices
+    )
+    connection.executemany("INSERT INTO dim_data VALUES (?)", [(day,) for day in dates])
+    return connection
+
+
+def test_pergunta_2_fixed_finish_cohort_nulls_and_base_100(monkeypatch, tmp_path):
+    connection = _pergunta_2_database()
+    monkeypatch.chdir(tmp_path)
+
+    result = query_pergunta_2(connection)
+    columns = [description[0] for description in result.description]
+    rows = [dict(zip(columns, row)) for row in result.fetchall()]
+    values = {(row["serie"], row["data"]): row for row in rows}
+    sealed = "selados"
+    cards = "cartas_double_rare_ou_superior"
+    day_0, day_1, day_2 = [date(2026, 12, day) for day in (1, 2, 3)]
+
+    assert len(rows) == 6
+    assert values[(sealed, day_0)]["quantidade_coorte"] == 2
+    assert values[(sealed, day_0)]["valor_brl"] == pytest.approx(100.0)
+    assert values[(sealed, day_0)]["indice_base_100"] == pytest.approx(100.0)
+    assert values[(sealed, day_1)]["valor_brl"] is None
+    assert values[(sealed, day_1)]["indice_base_100"] is None
+    assert values[(sealed, day_2)]["valor_brl"] == pytest.approx(150.0)
+    assert values[(sealed, day_2)]["indice_base_100"] == pytest.approx(150.0)
+
+    assert values[(cards, day_0)]["quantidade_coorte"] == 2
+    assert values[(cards, day_0)]["valor_brl"] == pytest.approx(60.0)
+    assert values[(cards, day_0)]["indice_base_100"] == pytest.approx(100.0)
+    assert values[(cards, day_1)]["valor_brl"] is None
+    assert values[(cards, day_1)]["indice_base_100"] is None
+    assert values[(cards, day_2)]["valor_brl"] == pytest.approx(85.0)
+    assert values[(cards, day_2)]["indice_base_100"] == pytest.approx(85 / 60 * 100)
 
     connection.close()
