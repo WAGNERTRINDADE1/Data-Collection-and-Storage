@@ -19,6 +19,7 @@ from .clients.bcb import (
     BancoCentralHTTPError,
 )
 from .clients.tcgcsv import TCGCSVClient, TCGCSVHTTPError
+from .gold import build_gold, persist_gold
 from .raw import (
     PtaxCorrectionStatus,
     RawObjectConflictError,
@@ -290,17 +291,24 @@ def _rebuild_silver(responsavel: str) -> int:
         LOGGER.error("%s", error)
         return 2
 
-    output_keys = build_silver(
+    silver_keys = build_silver(
         s3_client,
         bucket=bucket,
         responsavel=responsavel,
     )
-    print("Gravadas:")
-    if output_keys:
-        for key in output_keys:
-            print(f"  {key}")
-    else:
-        print("  nenhuma")
+    gold_tables = build_gold(s3_client, bucket=bucket)
+    gold_keys = persist_gold(s3_client, gold_tables, bucket=bucket)
+
+    for heading, keys in (
+        ("Silver gravadas:", silver_keys),
+        ("Gold gravadas:", gold_keys),
+    ):
+        print(heading)
+        if keys:
+            for key in keys:
+                print(f"  {key}")
+        else:
+            print("  nenhuma")
     return 0
 
 

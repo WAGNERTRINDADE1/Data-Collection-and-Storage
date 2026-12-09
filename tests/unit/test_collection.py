@@ -307,7 +307,7 @@ def test_main_loads_dotenv_and_creates_path_style_s3_client(
     assert captured.err == ""
 
 
-def test_rebuild_command_loads_env_builds_silver_and_prints_results(
+def test_rebuild_command_loads_env_builds_silver_then_gold_and_prints_results(
     monkeypatch, capsys, caplog
 ):
     import src.tcg_pipeline.cli as cli
@@ -316,11 +316,17 @@ def test_rebuild_command_loads_env_builds_silver_and_prints_results(
     dotenv_calls = []
     events = []
     s3 = FakeS3Client()
-    output_keys = [
+    silver_keys = [
         "silver/colecao/group_id=24587/colecao.parquet",
         "silver/produto/group_id=24587/produto.parquet",
     ]
+    gold_keys = [
+        "gold/group_id=24587/dim_produto.parquet",
+        "gold/group_id=24587/fato_preco_diario.parquet",
+    ]
+    gold_tables = {"dim_produto": "synthetic table"}
     build_calls = []
+    persist_calls = []
 
     def fake_load_dotenv(*, dotenv_path, override):
         dotenv_calls.append((dotenv_path, override))
@@ -333,12 +339,33 @@ def test_rebuild_command_loads_env_builds_silver_and_prints_results(
 
     def fake_build_silver(s3_client, *, bucket, responsavel):
         build_calls.append((s3_client, bucket, responsavel))
+        events.append("silver")
         log_rejection_counts({"produto": 2})
-        return output_keys
+        return silver_keys
+
+    def fake_build_gold(s3_client, *, bucket):
+        assert events == ["dotenv", "s3", "silver"]
+        assert (s3_client, bucket) == (s3, "test-bucket")
+        events.append("gold")
+        return gold_tables
+
+    def fake_persist_gold(s3_client, tables, *, bucket):
+        assert events == ["dotenv", "s3", "silver", "gold"]
+        assert (s3_client, tables, bucket) == (
+            s3,
+            gold_tables,
+            "test-bucket",
+        )
+        assert s3.objects == {}
+        events.append("persist_gold")
+        persist_calls.append((s3_client, tables, bucket))
+        return gold_keys
 
     monkeypatch.setattr(cli, "load_dotenv", fake_load_dotenv)
     monkeypatch.setattr(cli, "_create_s3_client", fake_create_s3_client)
     monkeypatch.setattr(cli, "build_silver", fake_build_silver)
+    monkeypatch.setattr(cli, "build_gold", fake_build_gold, raising=False)
+    monkeypatch.setattr(cli, "persist_gold", fake_persist_gold, raising=False)
 
     with caplog.at_level(
         logging.INFO, logger="src.tcg_pipeline.quarantine"
@@ -348,11 +375,14 @@ def test_rebuild_command_loads_env_builds_silver_and_prints_results(
     assert exit_code == 0
     assert dotenv_calls == [(cli.DOTENV_PATH, False)]
     assert cli.DOTENV_PATH.is_absolute()
-    assert events == ["dotenv", "s3"]
+    assert events == ["dotenv", "s3", "silver", "gold", "persist_gold"]
     assert build_calls == [(s3, "test-bucket", "Turma")]
+    assert persist_calls == [(s3, gold_tables, "test-bucket")]
     assert capsys.readouterr().out.splitlines() == [
-        "Gravadas:",
-        *[f"  {key}" for key in output_keys],
+        "Silver gravadas:",
+        *[f"  {key}" for key in silver_keys],
+        "Gold gravadas:",
+        *[f"  {key}" for key in gold_keys],
     ]
     assert "table=produto count=2" in caplog.text
     assert "table=colecao count=0" in caplog.text
