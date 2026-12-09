@@ -124,3 +124,26 @@ confirmar que nenhum segredo foi incluído.
 passa e a revisão do diff confirma ausência de valores secretos; se houver
 segredo, interromper antes do commit.  
 **Commit:** `docs(T-24): registrar conferência final de segredos [RNF-02]`
+
+### T-25 — Testar gravador raw com MinIO real
+
+Adicionar dependências de Testcontainers e MinIO para testar o gravador do raw
+contra um serviço MinIO real iniciado pelo teste.
+**Atende:** RF-04.
+**Arquivos:** `tests/integration/test_raw_minio.py`, `requirements.txt`.
+**Pronto quando:** `pytest tests/integration/test_raw_minio.py` passa e demonstra:
+(a) gravação nova; (b) repetição idêntica sem alterar o objeto; (c) conteúdo
+diferente recusado com o objeto original preservado; (d) escrita em outro
+`group_id` recusada.
+**Commit:** `test(T-25): validar gravador raw com MinIO [RF-04]`
+
+### T-26 — Testar cliente TCGCSV com VCR
+
+Adicionar VCR e cassettes para testar o cliente TCGCSV sem depender de rede.
+**Atende:** RF-01, RF-02.
+**Arquivos:** `tests/integration/test_tcgcsv_vcr.py`, `tests/cassettes/`,
+`requirements.txt`.
+**Pronto quando:** `pytest tests/integration/test_tcgcsv_vcr.py` passa sem rede
+usando a cassette gravada, verificando os três endpoints, o `User-Agent` e que
+o corpo devolvido é idêntico ao da cassette.
+**Commit:** `test(T-26): validar cliente TCGCSV com VCR [RF-01, RF-02]`
