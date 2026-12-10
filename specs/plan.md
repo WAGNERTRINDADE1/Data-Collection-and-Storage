@@ -58,3 +58,75 @@ O workflow do GitHub Actions usa `schedule` com cron `0 21 * * *` (UTC) e execut
 2. **Silver:** modelos Pydantic, quarentena, transformação somente a partir do raw, Parquet nos caminhos definidos e testes de schema/nulos/lacunas.
 3. **Automação:** workflow diário, Secrets e teste integrado do fluxo agendado e da reconstrução. A gold permanece limitada à capacidade de reconstrução prevista; seu modelo está fora do escopo desta spec.
 4. **Correção de PTAX:** implementar e testar a substituição somente da chave PTAX prevista em RF-13, preservando a imutabilidade de todas as demais chaves raw.
+
+## Arquitetura (C4)
+
+Os diagramas usam apenas componentes que existem em `src/tcg_pipeline/`, `dashboard/` e `.github/workflows/`. As setas indicam o sentido do fluxo de dados ou da chamada. Credenciais e endereços de servidor não aparecem; vêm de variáveis de ambiente (RNF-02).
+
+### Nível 1 — Contexto
+
+```mermaid
+C4Context
+    title Contexto do pipeline POR (groupId 24587)
+
+    Person(colecionador, "Colecionador", "Persona do projeto: acompanha o valor das cartas em reais")
+    System(pipeline, "Pipeline POR", "Coleta, grava raw, transforma silver, constrói gold e exibe o dashboard")
+
+    System_Ext(tcgcsv, "TCGCSV", "Produtos e preços das cartas")
+    System_Ext(ptax, "API PTAX do Banco Central", "Cotações do dólar e boletins")
+    System_Ext(sgs, "SGS do Banco Central", "Série 12, CDI diário")
+    System_Ext(rustfs, "RustFS da turma (S3)", "Data lake: raw, silver, gold e quarentena")
+    System_Ext(gha, "GitHub Actions", "Agenda a coleta diária")
+    System_Ext(silvers, "Silvers dos colegas", "Não consumidas nesta entrega")
+
+    Rel(colecionador, pipeline, "consulta rankings e gráficos")
+    Rel(gha, pipeline, "dispara a coleta às 21:00 UTC")
+    Rel(pipeline, tcgcsv, "lê produtos e preços")
+    Rel(pipeline, ptax, "lê cotação PTAX")
+    Rel(pipeline, sgs, "lê CDI")
+    Rel(pipeline, rustfs, "grava raw, silver, gold e quarentena, lê raw e silver da coleção 24587")
+    Rel(pipeline, silvers, "não lê nesta entrega")
+```
+
+### Nível 2 — Contêineres
+
+```mermaid
+C4Container
+    title Contêineres do pipeline POR
+
+    Person(colecionador, "Colecionador", "Persona do projeto")
+
+    System_Ext(tcgcsv, "TCGCSV", "Produtos e preços")
+    System_Ext(ptax, "API PTAX do Banco Central", "Cotações do dólar")
+    System_Ext(sgs, "SGS do Banco Central", "CDI diário")
+    System_Ext(gha, "GitHub Actions", "Executa o workflow coleta.yml")
+
+    System_Boundary(pipeline, "Pipeline POR") {
+        Container(cli, "Coletor diário (CLI)", "Python, cli.py e clients/", "Comandos collect, rebuild e fix-ptax")
+        Container(raw, "Gravador do raw", "Python, raw.py", "Grava respostas originais, recusa sobrescrita")
+        Container(silver, "Transformação silver", "Python, Pydantic, silver.py, models.py, quarantine.py", "Valida, envia inválidos à quarentena e grava Parquet")
+        Container(gold, "Construção da gold", "Python, DuckDB, gold.py e queries/", "Monta o esquema estrela e as consultas")
+        ContainerDb(duckdb, "gold.duckdb", "Arquivo local DuckDB", "Tabelas gold para o dashboard")
+        Container(dash, "Dashboard", "Streamlit, dashboard/app.py e dashboard_data.py", "Rankings e gráficos em reais ou dólar")
+    }
+
+    System_Boundary(lake, "RustFS da turma (S3)") {
+        ContainerDb(bucket, "Bucket do data lake", "Objetos S3", "Prefixos raw/, silver/, gold/ e quarentena/")
+    }
+
+    Rel(gha, cli, "executa collect às 21:00 UTC")
+    Rel(cli, tcgcsv, "lê produtos e preços")
+    Rel(cli, ptax, "lê cotação PTAX")
+    Rel(cli, sgs, "lê CDI")
+    Rel(cli, raw, "entrega respostas originais")
+    Rel(raw, bucket, "grava raw/")
+    Rel(cli, silver, "rebuild: aciona silver")
+    Rel(silver, bucket, "lê raw/, grava silver/ e quarentena/")
+    Rel(cli, gold, "rebuild: aciona gold")
+    Rel(gold, bucket, "lê silver/, grava gold/")
+    Rel(gold, duckdb, "grava tabelas gold")
+    Rel(dash, duckdb, "lê gold")
+    Rel(colecionador, dash, "consulta")
+```
+
+O comando `fix-ptax` regrava somente `raw/bcb_ptax/group_id=24587/data=<data>/cotacao.json`, nas condições de RF-13; nenhuma outra chave do raw é substituída.
