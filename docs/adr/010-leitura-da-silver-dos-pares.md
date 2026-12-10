@@ -6,17 +6,17 @@
 
 ## Contexto
 
-As perguntas 3, 4 por coleção e 5 precisam dos preços e dos produtos das outras coleções da turma. O `AGENTS.md` permite ler o data lake da turma e só gravar no prefixo da coleção 24587 (RNF-03). O dashboard não recebe credenciais e lê só `gold.duckdb` (`specs/plan_gold.md`, ADR-008). O contrato da silver é comum à turma. Nos dados lidos em 2026-12-10, as 13 coleções cumprem o contrato mínimo de `preco_diario`. Duas têm uma coluna extra: `cadastro_retroativo` (23651) e `direct_low_price` (24325). Outras têm tabelas extras dentro de `silver/`, como `quarentena`, `datas_referencia` e `lacunas`.
+As perguntas 3, 4 por coleção e 5 precisam dos preços e dos produtos das outras coleções da turma. O `AGENTS.md` permite ler o data lake da turma e só gravar no prefixo da coleção 24587 (RNF-03). O dashboard não recebe credenciais e lê só arquivos DuckDB locais (`specs/plan_gold.md`, ADR-008). O contrato da silver é comum à turma. Nos dados lidos em 2026-12-10, as 13 coleções cumprem o contrato mínimo de `preco_diario`. Duas têm uma coluna extra: `cadastro_retroativo` (23651) e `direct_low_price` (24325). Outras têm tabelas extras dentro de `silver/`, como `quarentena`, `datas_referencia` e `lacunas`.
 
 ## Decisão:
 
 1. Ler `silver/preco_diario`, `silver/produto` e `silver/colecao` de cada coleção do universo (ADR-009) com boto3 e PyArrow, só com operações de leitura, no `rebuild`.
 2. Selecionar apenas as colunas do contrato. Colunas e tabelas extras são ignoradas.
 3. Validar o schema de cada coleção. A coleção com schema fora do contrato é excluída, com o motivo registrado em `dim_colecao_turma`, e o `rebuild` continua.
-4. Não gravar, apagar nem sobrescrever nenhuma chave fora dos prefixos da coleção 24587. Toda escrita da extensão fica em `gold/group_id=24587/` e no `gold.duckdb` local.
+4. Não gravar, apagar nem sobrescrever nenhuma chave fora dos prefixos da coleção 24587. Toda escrita da extensão fica em `gold/group_id=24587/` e no `turma.duckdb` local, um arquivo novo. O `gold.duckdb` existente fica intocado.
 5. O câmbio vem da silver desta coleção para todas as coleções (ADR-007). A silver dos colegas é lida só para preços, produtos e coleção.
 6. O que vale é a silver: coleção com silver e sem raw (24448) entra normalmente.
-7. O dashboard continua lendo só o `gold.duckdb` local, sem S3.
+7. O dashboard continua lendo só os arquivos locais `gold.duckdb` e `turma.duckdb`, sem S3.
 
 ## Alternativas:
 
@@ -32,4 +32,4 @@ As perguntas 3, 4 por coleção e 5 precisam dos preços e dos produtos das outr
 - Colunas como `cadastro_retroativo` são ignoradas hoje. Linhas retroativas podem entrar nos cálculos. Excluir ou sinalizar é pergunta em aberto.
 - Os testes usam fixtures sintéticas de 2 ou 3 coleções e o MinIO via Testcontainers, com skip sem Docker. Nenhum teste lê o S3 real (RNF-08).
 - Nenhuma credencial aparece em arquivo, log ou mensagem de exclusão (RNF-09).
-- O `SHOW TABLES` do `gold.duckdb` passa a listar nove tabelas. A verificação do RF-21 em `specs/spec_gold.md` pede seis. Há uma pergunta em aberto sobre manter um arquivo único.
+- O `gold.duckdb` continua com as seis tabelas, então a verificação do RF-21 em `specs/spec_gold.md` não muda. As três tabelas da turma ficam em `turma.duckdb`, e o dashboard passa a depender dos dois arquivos.

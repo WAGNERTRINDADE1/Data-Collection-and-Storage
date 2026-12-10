@@ -11,7 +11,7 @@ Entregar as perguntas 3, 4 por coleção e 5 do enunciado, que usam os dados da 
 ## Escopo
 
 - Ler a `silver/` das coleções da turma, em modo somente leitura.
-- Materializar tabelas novas em `gold.duckdb` e em Parquet sob `gold/group_id=24587/`.
+- Materializar as três tabelas da turma em um arquivo novo, `turma.duckdb`, e em Parquet sob `gold/group_id=24587/`. O `gold.duckdb` existente fica intocado.
 - Exibir no dashboard as perguntas 3, 4 por coleção e 5, com avisos de limites do dado.
 
 ## Fora de escopo
@@ -93,7 +93,7 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 
 ### RF-25 — Materializar as tabelas da turma na gold
 
-**Descrição:** O `rebuild` cria três tabelas em `gold.duckdb` e as grava em Parquet em `gold/group_id=24587/<tabela>.parquet`. Colunas e tipos são **propostas**, como em RF-14.
+**Descrição:** O `rebuild` cria três tabelas em `turma.duckdb` (arquivo novo) e as grava em Parquet em `gold/group_id=24587/<tabela>.parquet`. O `gold.duckdb` existe e fica intocado, com as seis tabelas de RF-14. A contagem de seis tabelas do RF-21 vale só para o `gold.duckdb`. Colunas e tipos são **propostas**, como em RF-14.
 
 | Tabela | Grão e colunas propostas |
 |---|---|
@@ -102,7 +102,7 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 | `dim_colecao_turma` | uma linha por coleção do universo, incluindo as excluídas: `group_id BIGINT`, `sigla VARCHAR`, `nome VARCHAR`, `data_lancamento DATE`, `e_aluno BOOLEAN`, `datas_na_janela INTEGER`, `situacao VARCHAR` (`incluida` ou `excluida`), `motivo_exclusao VARCHAR` |
 
 **Origem:** ADR-009; ADR-010; ADR-008.
-**Dado** o universo sintético, **Quando** `-k tabelas_turma` é executado, **Então** as três tabelas existem em `gold.duckdb` e como Parquet nas chaves `gold/group_id=24587/fato_preco_turma.parquet`, `.../dim_produto_turma.parquet` e `.../dim_colecao_turma.parquet`, com os tipos acima e sem chaves duplicadas.
+**Dado** o universo sintético, **Quando** `-k tabelas_turma` é executado, **Então** as três tabelas existem em `turma.duckdb` e como Parquet nas chaves `gold/group_id=24587/fato_preco_turma.parquet`, `.../dim_produto_turma.parquet` e `.../dim_colecao_turma.parquet`, com os tipos acima e sem chaves duplicadas, e o `SHOW TABLES` do `gold.duckdb` continua listando exatamente as seis tabelas do RF-21.
 
 ### RF-26 — Converter os preços da turma para reais
 
@@ -131,20 +131,20 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 
 ### RF-30 — Produzir a pergunta 5
 
-**Descrição:** Entram cartas com `market_price_usd` acima de US$ 5 no primeiro dia da própria coleção na janela e com pelo menos 3 observações de preço não nulo na janela. O retorno do período é o `market_price_brl` do último dia com preço dividido pelo do primeiro dia, menos 1. Os retornos diários são calculados entre datas consecutivas de calendário com preço nas duas, sem atravessar lacunas, e a volatilidade é o desvio-padrão amostral desses retornos; exigem-se ao menos 2 retornos diários. `Code Card` não é excluído, porque o enunciado não o exclui nesta pergunta.
-**Decisões desta spec:** desvio-padrão amostral; retorno e volatilidade em reais (OBJ-05), com o valor em dólar disponível para consulta; filtro de US$ 5 no primeiro dia, como o filtro de US$ 1 da pergunta 1. O enunciado não diz em qual dia o filtro se aplica. **[PERGUNTA EM ABERTO]:** confirmar o dia do filtro, o desvio amostral e a exclusão de `Code Card`.
+**Descrição:** Entram cartas com `market_price_usd` acima de US$ 5, medido no preço do acabamento fixado em RF-27, em D0 da própria coleção (o primeiro dia dela na janela), e com pelo menos 3 observações de preço não nulo na janela. O retorno do período é o `market_price_brl` do último dia com preço dividido pelo do primeiro dia, menos 1. Os retornos diários são calculados entre datas consecutivas de calendário com preço nas duas, sem atravessar lacunas, e a volatilidade é o desvio-padrão amostral desses retornos; exigem-se ao menos 2 retornos diários. `Code Card` não é excluído, porque o enunciado não o exclui nesta pergunta.
+**Decisões desta spec:** desvio-padrão amostral; retorno e volatilidade em reais (OBJ-05), com o valor em dólar disponível para consulta; filtro de US$ 5 no preço do acabamento fixado em RF-27, em D0 da própria coleção (decisão do aluno; o enunciado não diz em qual dia o filtro se aplica). **[PERGUNTA EM ABERTO]:** confirmar o desvio amostral e a exclusão de `Code Card`.
 **Origem:** `docs/enunciado.md` (pergunta 5); OBJ-05.
 **Dado** uma carta com US$ 6,00, 6,60 e 6,60 em 07, 08 e 09/12, PTAX constante de 5,00, e outras duas cartas, uma de US$ 4,00 em D0 e uma com só 2 observações, **Quando** `-k pergunta_5` é executado, **Então** só a primeira entra, com retorno de 10%, retornos diários de 10% e 0%, volatilidade de 7,07%.
 
 ### RF-31 — Exibir as perguntas 3, 4 por coleção e 5 no dashboard
 
-**Descrição:** O dashboard lê só `gold.duckdb`, mostra BRL por padrão com opção de USD, imagem das cartas citadas e link para a página do produto. Pergunta 3: gráfico de linhas por coleção e a PTAX, com a POR destacada. Pergunta 4 por coleção: barras empilhadas a 100% por coleção, com a contagem de cartas ao lado, e nenhuma raridade oculta. Pergunta 5: dispersão risco × retorno, cor por coleção, imagem ao passar o cursor. As seções 1, 2 e 4 da POR permanecem como estão.
+**Descrição:** O dashboard lê só o par `gold.duckdb` (existente, intocado) e `turma.duckdb` (novo, as três tabelas da turma), mostra BRL por padrão com opção de USD, imagem das cartas citadas e link para a página do produto. Pergunta 3: gráfico de linhas por coleção e a PTAX, com a POR destacada. Pergunta 4 por coleção: barras empilhadas a 100% por coleção, com a contagem de cartas ao lado, e nenhuma raridade oculta. Pergunta 5: dispersão risco × retorno, cor por coleção, imagem ao passar o cursor. As seções 1, 2 e 4 da POR permanecem como estão.
 **Origem:** `docs/enunciado.md`; OBJ-03, OBJ-04 e OBJ-05.
-**Dado** um `gold.duckdb` sintético com as tabelas da turma, **Quando** `-k dashboard_turma` e o AppTest do dashboard são executados, **Então** não há exceção, as três seções aparecem, a POR é destacada na pergunta 3 e cada ponto da pergunta 5 tem imagem e link.
+**Dado** um `turma.duckdb` sintético com as tabelas da turma, **Quando** `-k dashboard_turma` e o AppTest do dashboard são executados, **Então** não há exceção, as três seções aparecem, a POR é destacada na pergunta 3 e cada ponto da pergunta 5 tem imagem e link.
 
 ### RF-32 — Avisar os limites do dado da turma
 
-**Descrição:** O dashboard mostra: a janela e a quantidade de datas por coleção; as coleções excluídas com o motivo; que as séries são curtas; que a silver dos colegas não foi auditada; e que o rótulo de data pode diferir entre coleções (o preço de `data=D` pode ser o da atualização de D-1). Na pergunta 5, avisa que a série é curta e, quando nenhuma carta atender às regras, diz isso em vez de exibir gráfico vazio.
+**Descrição:** O dashboard mostra: a janela e a quantidade de datas por coleção; as coleções excluídas com o motivo; que as séries são curtas; que a silver dos colegas não foi auditada; que o rótulo de data pode diferir entre coleções (o preço de `data=D` pode ser o da atualização de D-1); e que a PTAX tem base 100 no primeiro dia da janela, de modo que as coleções que começam depois têm a base 100 numa data posterior. Na pergunta 5, avisa que a série é curta e, quando nenhuma carta atender às regras, diz isso em vez de exibir gráfico vazio.
 **Origem:** `docs/enunciado.md` ("Limites do dado"); ADR-009; ADR-010.
 **Dado** a coleção sintética excluída por ter 1 data na janela, **Quando** `-k avisos_turma` é executado, **Então** o texto "excluída" com o motivo e o aviso de série curta aparecem, e o texto da silver não auditada está presente.
 
@@ -152,13 +152,13 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 
 ### RNF-06 — Somente leitura fora da coleção 24587
 
-**Descrição:** A extensão não grava, apaga nem sobrescreve nenhuma chave fora de `group_id=24587`. Toda escrita da extensão fica em `gold/group_id=24587/` e no `gold.duckdb` local.
+**Descrição:** A extensão não grava, apaga nem sobrescreve nenhuma chave fora de `group_id=24587`. Toda escrita da extensão fica em `gold/group_id=24587/` e no `turma.duckdb` local.
 **Origem:** `AGENTS.md`; RNF-03.
 **Dado** o dublê de S3 que registra chamadas, **Quando** o `rebuild` sintético termina, **Então** todas as chamadas de escrita têm chave sob `group_id=24587` e não houve remoção.
 
 ### RNF-07 — Não regressão das perguntas 1, 2 e 4 da POR
 
-**Descrição:** A extensão não altera o comportamento nem as saídas das perguntas 1, 2 e 4 da coleção POR, nem as seis tabelas gold existentes.
+**Descrição:** A extensão não altera o comportamento nem as saídas das perguntas 1, 2 e 4 da coleção POR, nem as seis tabelas gold existentes, e o arquivo `gold.duckdb` não é alterado pela extensão.
 **Origem:** pedido do aluno; RNF-05.
 **Dado** a suíte atual, **Quando** `python -m pytest -q` é executado, **Então** os 106 testes existentes continuam passando (mais 1 pulado sem Docker).
 
@@ -176,7 +176,7 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 
 ### RNF-10 — Dashboard sem acesso ao S3
 
-**Descrição:** O dashboard lê só `gold.duckdb`, em modo somente leitura, sem credenciais, como em `specs/plan_gold.md`.
+**Descrição:** O dashboard lê só o par `gold.duckdb` e `turma.duckdb`, em modo somente leitura, sem credenciais, como em `specs/plan_gold.md`.
 **Origem:** `specs/plan_gold.md`; ADR-008.
 **Dado** o dashboard em execução sem variáveis `S3_*`, **Quando** o AppTest roda, **Então** as seções da turma são exibidas.
 
@@ -195,21 +195,21 @@ Texto de `docs/enunciado.md`, seções "Cinco perguntas e recortes" e "As cinco 
 - **Silver dos colegas não auditada:** a classificação `tipo_produto` e a raridade seguem a regra de cada colega, não o ADR-004.
 - **Dados retroativos:** a 23651 tem `cadastro_retroativo`, o que sugere preços lançados depois do dia. Hoje a coluna é ignorada. **[PERGUNTA EM ABERTO]:** excluir ou sinalizar linhas retroativas.
 - **Moeda:** a spec assume `moeda = 'USD'` nas silvers dos pares. **[PERGUNTA EM ABERTO]:** excluir a coleção se algum valor for diferente.
-- **Verificação do RF-21:** a spec_gold lista seis tabelas em `gold.duckdb`. Com as três tabelas novas, o `SHOW TABLES` lista nove. **[PERGUNTA EM ABERTO]:** manter tudo no `gold.duckdb` (decisão atual) ou usar um arquivo separado.
+- **Verificação do RF-21 (resolvido):** as tabelas da turma ficam em `turma.duckdb`, então o `SHOW TABLES` do `gold.duckdb` continua com as seis tabelas do RF-21. O risco que sobra é o dashboard precisar dos dois arquivos: sem o `turma.duckdb`, as seções da turma não aparecem e o dashboard avisa para rodar o `rebuild`.
 - **Falha total de leitura:** se a listagem do bucket falhar, a spec não decide se o `rebuild` termina com erro ou só gera as tabelas da turma vazias. **[PERGUNTA EM ABERTO]**
 - **PTAX da última data vazia:** a PTAX do dia mais recente pode estar vazia até o `fix-ptax` (RF-13), e o ASOF usa o fechamento anterior até lá.
 - **Tempo do `rebuild`:** a leitura de até 12 coleções aumenta o tempo. Não há limite definido. **[PERGUNTA EM ABERTO]**
 
 ## Perguntas em aberto
 
-1. **PTAX base 100:** a PTAX usa base 100 no primeiro dia da janela, enquanto cada coleção usa o primeiro dia dela. Coleções que começam depois da janela ficam com bases diferentes da PTAX. Rebasear a PTAX por coleção? (RF-28)
+1. ~~**PTAX base 100**~~ **(resolvida):** a PTAX mantém a base 100 no primeiro dia da janela, e o dashboard avisa que coleções que começam depois têm a base 100 numa data posterior (RF-32).
 2. **Coorte da pergunta 3:** tamanho mínimo e aceitação da coorte completa (RF-28).
-3. **Pergunta 5:** dia do filtro de US$ 5, desvio amostral e `Code Card` (RF-30).
+3. **Pergunta 5:** desvio amostral e `Code Card` (RF-30). O filtro de US$ 5 está decidido: preço do acabamento do RF-27, em D0 da coleção.
 4. **Pergunta 4:** o enunciado diz que usa a coleção do aluno, e a tabela pede por coleção. Confirmar o "por coleção".
 5. **Rótulo de data entre coleções, linhas retroativas e moeda** (Riscos).
-6. **`gold.duckdb` único e a verificação do RF-21** (Riscos).
+6. ~~**`gold.duckdb` único e a verificação do RF-21**~~ **(resolvida):** `gold.duckdb` intocado e `turma.duckdb` novo; a contagem de seis tabelas vale só para o `gold.duckdb`.
 7. **Falha total de leitura do bucket** (Riscos).
-8. **Nomes:** o grupo 23237 usa o nome da própria silver porque não está na tabela fixa. Aceitar a sigla `MEW` da silver?
+8. ~~**Nomes**~~ **(resolvida):** o grupo 23237 usa a sigla `MEW` e o nome da `silver/colecao`.
 
 ## Depende do aluno
 
