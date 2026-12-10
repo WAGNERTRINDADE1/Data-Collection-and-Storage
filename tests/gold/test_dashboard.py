@@ -344,5 +344,9 @@ def test_dashboard_smoke_with_apptest(monkeypatch, tmp_path):
     assert "-R$ 6,00" in deltas
     assert "R$ 16,00" in deltas
     texts = " ".join(element.value for element in app.markdown)
-    assert "UTC" in texts
-    assert "dia anterior" in texts
+    assert (
+        "As datas são as da coleta em UTC. Coletas antes das 20h UTC refletem "
+        "os preços da atualização do dia anterior do TCGCSV; nesta série, as "
+        "execuções agendadas observadas ocorreram de madrugada, por isso cada "
+        "data traz o preço do dia anterior (ver README)."
+    ) in texts

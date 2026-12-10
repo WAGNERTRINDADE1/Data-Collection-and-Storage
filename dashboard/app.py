@@ -234,9 +234,9 @@ with st.expander("Limites do dado", expanded=False):
         st.write("Série curta: nenhum dia disponível no banco Gold.")
     st.write("Preço de mercado dos EUA em dólar, sem frete nem taxas.")
     st.write("PTAX é uma aproximação do câmbio aplicado aos preços.")
-    st.write("As datas são as da coleta, em UTC.")
     st.write(
-        "As execuções agendadas rodam de madrugada, antes da atualização das "
-        "20h UTC do TCGCSV. Por isso, o preço de cada data é o da atualização "
-        "do dia anterior."
+        "As datas são as da coleta em UTC. Coletas antes das 20h UTC refletem "
+        "os preços da atualização do dia anterior do TCGCSV; nesta série, as "
+        "execuções agendadas observadas ocorreram de madrugada, por isso cada "
+        "data traz o preço do dia anterior (ver README)."
     )
