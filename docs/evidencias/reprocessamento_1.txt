@@ -1,0 +1,6 @@
+﻿fato_preco_diario 690
+fato_cambio_diario 13
+dim_produto 156
+dim_colecao 1
+dim_data 13
+dim_acabamento 3
