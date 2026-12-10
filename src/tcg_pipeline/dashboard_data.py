@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import plotly.graph_objects as go
 
 from tcg_pipeline.queries import (
     query_pergunta_1,
@@ -238,3 +239,129 @@ def get_limites_data(connection: duckdb.DuckDBPyConnection) -> DashboardRow:
         "data_inicial": row[1],
         "data_final": row[2],
     }
+
+
+def format_number(value: float | int | None, decimals: int = 2) -> str:
+    if value is None:
+        return "—"
+    formatted = f"{value:,.{decimals}f}"
+    return formatted.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def format_money(value: float | int | None, currency: str) -> str:
+    """Formata valor monetário com o sinal antes da moeda ("-R$ 0,79")."""
+    if value is None:
+        return "—"
+    prefix = "R$" if currency == "BRL" else "US$"
+    rounded = round(value, 2)
+    sign = "-" if rounded < 0 else ""
+    return f"{sign}{prefix} {format_number(abs(rounded))}"
+
+
+def format_percent(value: float | None) -> str:
+    """Formata percentual com sinal explícito e vírgula decimal ("-12,03%")."""
+    if value is None:
+        return "—"
+    rounded = round(value, 2)
+    sign = "-" if rounded < 0 else "+"
+    return f"{sign}{format_number(abs(rounded))}%"
+
+
+def build_question_2_figure(rows: list[DashboardRow]) -> go.Figure:
+    labels = {
+        "selados": "Selados · média",
+        "cartas_double_rare_ou_superior": "Cartas Double Rare+ · soma",
+    }
+    colors = {"selados": "#2f7156", "cartas_double_rare_ou_superior": "#c85e45"}
+    figure = go.Figure()
+    for series in labels:
+        series_rows = [row for row in rows if row["serie"] == series]
+        figure.add_trace(
+            go.Scatter(
+                x=[row["data"] for row in series_rows],
+                y=[row["indice_base_100"] for row in series_rows],
+                mode="lines+markers",
+                name=labels[series],
+                line={"color": colors[series], "width": 3},
+                marker={"size": 7},
+                connectgaps=False,
+                hovertemplate="%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<extra>%{fullData.name}</extra>",
+            )
+        )
+    figure.add_hline(y=100, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.update_layout(
+        height=390,
+        margin={"l": 16, "r": 20, "t": 20, "b": 10},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(255,255,255,.45)",
+        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
+        hovermode="x unified",
+        legend={"orientation": "h", "y": 1.12, "x": 0},
+        xaxis={
+            "title": None,
+            "showgrid": False,
+            "type": "date",
+            "tickformat": "%d/%m",
+            "dtick": 86_400_000,
+            "hoverformat": "%d/%m/%Y",
+        },
+        yaxis={"title": "Índice (D0 = 100)", "gridcolor": "#dce5df"},
+    )
+    return figure
+
+
+_LABEL_MIN_PERCENT = 3.0
+
+
+def build_question_4_figure(rows: list[DashboardRow]) -> go.Figure:
+    palette = [
+        "#2f7156",
+        "#c85e45",
+        "#c88b2f",
+        "#547d9a",
+        "#7d6b8f",
+        "#83a47b",
+        "#bb806f",
+        "#62766b",
+    ]
+    total = sum(row["participacao_percentual"] for row in rows)
+    figure = go.Figure()
+    for index, row in enumerate(rows):
+        # Reescala para que a barra some exatamente 100% mesmo com arredondamento
+        # nas participações de origem.
+        percentage = row["participacao_percentual"] * 100.0 / total if total else 0.0
+        label = (
+            f"{format_number(percentage, 1)}%"
+            if percentage > _LABEL_MIN_PERCENT
+            else ""
+        )
+        figure.add_trace(
+            go.Bar(
+                name=row["raridade"],
+                x=[percentage],
+                y=["Coleção"],
+                orientation="h",
+                visible=True,
+                marker_color=palette[index % len(palette)],
+                text=label,
+                textposition="inside",
+                insidetextanchor="middle",
+                customdata=[format_number(percentage)],
+                hovertemplate=(
+                    f"{row['raridade']}<br>%{{customdata[0]}}% do valor"
+                    "<extra></extra>"
+                ),
+            )
+        )
+    figure.update_layout(
+        barmode="stack",
+        height=190,
+        margin={"l": 12, "r": 18, "t": 14, "b": 8},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(255,255,255,.45)",
+        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
+        legend={"orientation": "h", "y": -0.15, "x": 0},
+        xaxis={"range": [0, 100], "ticksuffix": "%", "title": None},
+        yaxis={"showticklabels": False, "showgrid": False, "title": None},
+    )
+    return figure

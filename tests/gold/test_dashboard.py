@@ -234,3 +234,115 @@ def test_dashboard_data_functions_keep_brl_decomposition_and_indices():
     assert limits["data_final"] == date(2026, 12, 2)
 
     connection.close()
+
+
+# --- Formatação e gráficos do dashboard -------------------------------------
+
+from tcg_pipeline.dashboard_data import (  # noqa: E402
+    build_question_2_figure,
+    build_question_4_figure,
+    format_money,
+    format_percent,
+)
+
+
+@pytest.mark.parametrize(
+    ("value", "currency", "expected"),
+    [
+        (0.79, "BRL", "R$ 0,79"),
+        (-0.79, "BRL", "-R$ 0,79"),
+        (-0.79, "USD", "-US$ 0,79"),
+        (1234.5, "BRL", "R$ 1.234,50"),
+        (-1234.5, "USD", "-US$ 1.234,50"),
+        (-0.001, "BRL", "R$ 0,00"),
+        (None, "BRL", "—"),
+    ],
+)
+def test_format_money_puts_sign_before_currency(value, currency, expected):
+    assert format_money(value, currency) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (-12.034, "-12,03%"),
+        (32.0, "+32,00%"),
+        (0.0, "+0,00%"),
+        (-0.001, "+0,00%"),
+        (None, "—"),
+    ],
+)
+def test_format_percent_uses_decimal_comma(value, expected):
+    assert format_percent(value) == expected
+
+
+def test_question_2_chart_has_one_dd_mm_tick_per_day():
+    rows = [
+        {
+            "serie": serie,
+            "data": day,
+            "indice_base_100": 100.0 + offset,
+            "quantidade_coorte": 1,
+        }
+        for serie in ("selados", "cartas_double_rare_ou_superior")
+        for offset, day in enumerate((date(2026, 12, 7), date(2026, 12, 8)))
+    ]
+
+    figure = build_question_2_figure(rows)
+
+    assert figure.layout.xaxis.type == "date"
+    assert figure.layout.xaxis.tickformat == "%d/%m"
+    assert figure.layout.xaxis.dtick == 86_400_000
+    assert figure.layout.xaxis.hoverformat == "%d/%m/%Y"
+
+
+def test_question_4_chart_shows_all_rarities_and_sums_to_100():
+    rows = [
+        {"raridade": "Common", "participacao_percentual": 2.0},
+        {"raridade": "Rare", "participacao_percentual": 40.004},
+        {"raridade": "Double Rare", "participacao_percentual": 30.0},
+        {"raridade": "Illustration Rare", "participacao_percentual": 27.99},
+    ]
+
+    figure = build_question_4_figure(rows)
+
+    assert [trace.name for trace in figure.data] == [
+        "Common",
+        "Rare",
+        "Double Rare",
+        "Illustration Rare",
+    ]
+    assert all(trace.visible in (None, True) for trace in figure.data)
+    assert sum(trace.x[0] for trace in figure.data) == pytest.approx(100.0)
+    # Só segmentos acima de 3% mostram o percentual, com vírgula decimal.
+    assert figure.data[0].text in (None, "", (""), [""])
+    assert figure.data[1].text == "40,0%"
+    assert figure.data[2].text == "30,0%"
+    assert figure.data[3].text == "28,0%"
+
+
+def test_dashboard_smoke_with_apptest(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    source = _dashboard_database()
+    database_path = tmp_path / "gold.duckdb"
+    source.execute(f"ATTACH '{database_path.as_posix()}' AS target")
+    for table in ("dim_produto", "fato_preco_diario", "dim_data"):
+        source.execute(f"CREATE TABLE target.{table} AS SELECT * FROM {table}")
+    source.execute("DETACH target")
+    source.close()
+    monkeypatch.setenv("GOLD_DB_PATH", str(database_path))
+
+    app_path = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
+    app = AppTest.from_file(str(app_path), default_timeout=60).run()
+
+    assert not app.exception
+    values = [metric.value for metric in app.metric]
+    deltas = [metric.delta for metric in app.metric]
+    assert "+32,00%" in values
+    assert "-12,00%" in values
+    assert "-R$ 6,00" in deltas
+    assert "R$ 16,00" in deltas
+    texts = " ".join(element.value for element in app.markdown)
+    assert "UTC" in texts
+    assert "dia anterior" in texts

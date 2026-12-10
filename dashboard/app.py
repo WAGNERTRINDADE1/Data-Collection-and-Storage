@@ -3,7 +3,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import plotly.graph_objects as go
 import streamlit as st
 
 SOURCE_PATH = Path(__file__).resolve().parents[1] / "src"
@@ -11,6 +10,10 @@ if str(SOURCE_PATH) not in sys.path:
     sys.path.insert(0, str(SOURCE_PATH))
 
 from tcg_pipeline.dashboard_data import (
+    build_question_2_figure,
+    build_question_4_figure,
+    format_money,
+    format_percent,
     get_gold_database_path,
     get_limites_data,
     get_pergunta_1_data,
@@ -67,22 +70,6 @@ st.markdown(
 )
 
 
-def _format_number(value: float | int | None, decimals: int = 2) -> str:
-    if value is None:
-        return "—"
-    formatted = f"{value:,.{decimals}f}"
-    return formatted.replace(",", "_").replace(".", ",").replace("_", ".")
-
-
-def _format_money(value: float | int | None, currency: str) -> str:
-    prefix = "R$" if currency == "BRL" else "US$"
-    return "—" if value is None else f"{prefix} {_format_number(value)}"
-
-
-def _format_percent(value: float | None) -> str:
-    return "—" if value is None else f"{value:+.2f}%"
-
-
 def _format_period(start_date: Any, end_date: Any) -> str:
     if start_date is None or end_date is None:
         return "Período indisponível"
@@ -121,106 +108,35 @@ def _render_ranking(items: Sequence[dict[str, Any]], currency: str) -> None:
                 )
                 decomposition = "  ·  ".join(
                     f"{component_labels[part['componente']]} "
-                    f"{_format_money(part['valor_brl'], 'BRL')} "
-                    f"({_format_percent(part['percentual'])})"
+                    f"{format_money(part['valor_brl'], 'BRL')} "
+                    f"({format_percent(part['percentual'])})"
                     for part in item["decomposicao_brl"]
                 )
                 st.caption(f"Decomposição em BRL: {decomposition}")
                 with st.expander("Origem do dado"):
                     st.caption(f"Preço inicial · {item['data_inicial']}")
-                    st.code(item["chave_raw_inicial"] or "Chave raw indisponível")
+                    st.code(
+                        item["chave_raw_inicial"] or "Chave raw indisponível",
+                        wrap_lines=True,
+                    )
                     st.caption(f"Preço final · {item['data_final']}")
-                    st.code(item["chave_raw_final"] or "Chave raw indisponível")
+                    st.code(
+                        item["chave_raw_final"] or "Chave raw indisponível",
+                        wrap_lines=True,
+                    )
             with price_column:
                 st.caption(
-                    f"{_format_money(item['preco_inicial'], currency)}"
-                    f"  →  {_format_money(item['preco_final'], currency)}"
+                    f"{format_money(item['preco_inicial'], currency)}"
+                    f"  →  {format_money(item['preco_final'], currency)}"
                 )
                 st.metric(
                     "Variação percentual em BRL",
-                    _format_percent(item["variacao_percentual_brl"]),
-                    delta=_format_money(item["variacao_total"], currency),
+                    format_percent(item["variacao_percentual_brl"]),
+                    delta=format_money(item["variacao_total"], currency),
                     delta_color="normal",
                 )
                 if item["url"]:
                     st.link_button("Página do produto", item["url"])
-
-
-def _question_2_chart(rows: Sequence[dict[str, Any]]) -> go.Figure:
-    labels = {
-        "selados": "Selados · média",
-        "cartas_double_rare_ou_superior": "Cartas Double Rare+ · soma",
-    }
-    colors = {"selados": "#2f7156", "cartas_double_rare_ou_superior": "#c85e45"}
-    figure = go.Figure()
-    for series in labels:
-        series_rows = [row for row in rows if row["serie"] == series]
-        figure.add_trace(
-            go.Scatter(
-                x=[row["data"] for row in series_rows],
-                y=[row["indice_base_100"] for row in series_rows],
-                mode="lines+markers",
-                name=labels[series],
-                line={"color": colors[series], "width": 3},
-                marker={"size": 7},
-                connectgaps=False,
-                hovertemplate="%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<extra>%{fullData.name}</extra>",
-            )
-        )
-    figure.add_hline(y=100, line_dash="dot", line_color="#94a49b", opacity=0.8)
-    figure.update_layout(
-        height=390,
-        margin={"l": 16, "r": 20, "t": 20, "b": 10},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(255,255,255,.45)",
-        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
-        hovermode="x unified",
-        legend={"orientation": "h", "y": 1.12, "x": 0},
-        xaxis={"title": None, "showgrid": False},
-        yaxis={"title": "Índice (D0 = 100)", "gridcolor": "#dce5df"},
-    )
-    return figure
-
-
-def _question_4_chart(rows: Sequence[dict[str, Any]]) -> go.Figure:
-    palette = [
-        "#2f7156",
-        "#c85e45",
-        "#c88b2f",
-        "#547d9a",
-        "#7d6b8f",
-        "#83a47b",
-        "#bb806f",
-        "#62766b",
-    ]
-    figure = go.Figure()
-    for index, row in enumerate(rows):
-        percentage = row["participacao_percentual"]
-        figure.add_trace(
-            go.Bar(
-                name=row["raridade"],
-                x=[percentage],
-                y=["Coleção"],
-                orientation="h",
-                marker_color=palette[index % len(palette)],
-                hovertemplate=(
-                    f"{row['raridade']}<br>%{{x:.2f}}% do valor"
-                    "<extra></extra>"
-                ),
-            )
-        )
-    figure.update_layout(
-        barmode="stack",
-        height=190,
-        margin={"l": 12, "r": 18, "t": 14, "b": 8},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(255,255,255,.45)",
-        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
-        legend={"orientation": "h", "y": -0.15, "x": 0},
-        xaxis={"range": [0, 100], "ticksuffix": "%", "title": None},
-        yaxis={"showticklabels": False, "showgrid": False, "title": None},
-    )
-    return figure
 
 
 database_path = get_gold_database_path()
@@ -282,7 +198,7 @@ st.caption(
     "acabamento. Coortes fixas: "
     f"{sealed_cohort} selados e {card_cohort} cartas Double Rare+."
 )
-st.plotly_chart(_question_2_chart(question_2), width="stretch")
+st.plotly_chart(build_question_2_figure(question_2), width="stretch")
 
 st.divider()
 st.header("4 · Concentração por raridade")
@@ -295,7 +211,7 @@ st.caption(
 chart_column, count_column = st.columns([3.2, 1.0], vertical_alignment="center")
 with chart_column:
     st.plotly_chart(
-        _question_4_chart(question_4["participacao_por_raridade"]),
+        build_question_4_figure(question_4["participacao_por_raridade"]),
         width="stretch",
     )
 with count_column:
@@ -318,4 +234,9 @@ with st.expander("Limites do dado", expanded=False):
         st.write("Série curta: nenhum dia disponível no banco Gold.")
     st.write("Preço de mercado dos EUA em dólar, sem frete nem taxas.")
     st.write("PTAX é uma aproximação do câmbio aplicado aos preços.")
-    st.write("Coletas antes das 20h UTC refletem os preços do dia anterior.")
+    st.write("As datas são as da coleta, em UTC.")
+    st.write(
+        "As execuções agendadas rodam de madrugada, antes da atualização das "
+        "20h UTC do TCGCSV. Por isso, o preço de cada data é o da atualização "
+        "do dia anterior."
+    )
