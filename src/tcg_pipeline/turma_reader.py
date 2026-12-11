@@ -54,16 +54,27 @@ def _list_keys(s3, bucket: str, prefix: str):
         token = page.get("NextContinuationToken")
 
 
+def _raise_listing_failure(error: Exception):
+    # Só o tipo do erro: a mensagem original pode trazer endpoint e chaves,
+    # e `from None` evita que o encadeamento a exponha em logs.
+    raise TurmaReadError(
+        f"falha ao listar o bucket ({type(error).__name__})"
+    ) from None
+
+
 def list_universe(s3, bucket: str) -> dict[int, list[date]]:
     """Coleções com `silver/preco_diario` e suas datas, sem baixar arquivo."""
     universe: dict[int, set[date]] = {}
-    for key in _list_keys(s3, bucket, PRECO_DIARIO_PREFIX):
-        match = _PRECO_KEY.match(key)
-        if match is None:
-            continue
-        universe.setdefault(int(match["group"]), set()).add(
-            date.fromisoformat(match["data"])
-        )
+    try:
+        for key in _list_keys(s3, bucket, PRECO_DIARIO_PREFIX):
+            match = _PRECO_KEY.match(key)
+            if match is None:
+                continue
+            universe.setdefault(int(match["group"]), set()).add(
+                date.fromisoformat(match["data"])
+            )
+    except Exception as error:
+        _raise_listing_failure(error)
     return {group: sorted(days) for group, days in sorted(universe.items())}
 
 

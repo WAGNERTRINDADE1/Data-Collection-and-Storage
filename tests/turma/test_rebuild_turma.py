@@ -127,3 +127,85 @@ def test_rebuild_imprime_chaves_e_exclusoes_da_turma(ambiente, capsys):
         "Coleções excluídas da turma:",
         "  200 ZZZ: menos de 2 datas na janela",
     ]
+
+
+SEGREDOS = {
+    "S3_ENDPOINT": "https://endpoint.secreto:9000",
+    "S3_ACCESS_KEY": "AKIAFAKEACCESSKEY",
+    "S3_SECRET_KEY": "segredo-super-secreto",
+}
+
+
+class ListagemQuebrada(FakeTurmaS3):
+    def list_objects_v2(self, **kwargs):
+        raise RuntimeError(
+            f"falha em {SEGREDOS['S3_ENDPOINT']} com {SEGREDOS['S3_ACCESS_KEY']}"
+        )
+
+
+def _sem_segredos(texto):
+    for valor in SEGREDOS.values():
+        assert valor not in texto
+    assert "endpoint" not in texto.lower()
+
+
+def test_falha_total_bucket_termina_com_codigo_3_e_preserva_saidas(
+    ambiente, monkeypatch, capsys, caplog
+):
+    import hashlib
+
+    import duckdb
+
+    _, events, tmp_path = ambiente
+    quebrado = ListagemQuebrada(_bucket())
+    monkeypatch.setattr(cli, "_create_s3_client", lambda: (quebrado, BUCKET))
+    anterior = tmp_path / "turma.duckdb"
+    con = duckdb.connect(str(anterior))
+    con.execute("CREATE TABLE marca AS SELECT 42 AS valor")
+    con.close()
+    antes = hashlib.sha256(anterior.read_bytes()).hexdigest()
+
+    with caplog.at_level("INFO"):
+        codigo = cli.main(["rebuild", "--responsavel", "Turma"])
+
+    assert codigo == 3
+    assert events == ["silver", "gold", "persist_gold"]  # próprias já gravadas
+    assert hashlib.sha256(anterior.read_bytes()).hexdigest() == antes
+    assert quebrado.calls_of("put_object") == []
+    saida = capsys.readouterr().out
+    assert "Gold gravadas:" in saida and "Turma gravada:" not in saida
+    assert "falha ao listar o bucket (RuntimeError)" in caplog.text
+
+
+def test_tempo_rebuild_turma_e_logado_com_particoes_lidas(ambiente, caplog):
+    with caplog.at_level("INFO", logger="tcg_pipeline.cli"):
+        assert cli.main(["rebuild", "--responsavel", "Turma"]) == 0
+
+    mensagens = [r.getMessage() for r in caplog.records]
+    linha = next(m for m in mensagens if m.startswith("Fase da turma:"))
+    assert "partições lidas=5" in linha  # 3 da POR + 2 da coleção AAA
+    assert "coleções=3" in linha
+    assert " s" in linha
+
+
+def test_sem_credenciais_no_log_nem_nas_mensagens(
+    ambiente, monkeypatch, capsys, caplog
+):
+    for nome, valor in SEGREDOS.items():
+        monkeypatch.setenv(nome, valor)
+    quebrado = ListagemQuebrada(_bucket())
+
+    with caplog.at_level("DEBUG"):
+        monkeypatch.setattr(cli, "_create_s3_client", lambda: (quebrado, BUCKET))
+        cli.main(["rebuild", "--responsavel", "Turma"])
+        falha = capsys.readouterr()
+        texto_falha = caplog.text + falha.out + falha.err
+        _sem_segredos(texto_falha)
+        assert "Traceback" not in texto_falha
+
+        caplog.clear()
+        ok = FakeTurmaS3(_bucket())
+        monkeypatch.setattr(cli, "_create_s3_client", lambda: (ok, BUCKET))
+        cli.main(["rebuild", "--responsavel", "Turma"])
+        saida = capsys.readouterr()
+        _sem_segredos(caplog.text + saida.out + saida.err)

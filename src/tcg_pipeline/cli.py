@@ -300,6 +300,7 @@ def _run_turma_phase(
     s3_client, bucket: str, duckdb_path: str | Path = "turma.duckdb"
 ) -> tuple[list[str], list[tuple[int, str, str]]]:
     """Lê os pares (só leitura), monta as tabelas e grava sob `turma/`."""
+    started = time.perf_counter()
     reader = ReadOnlyS3(s3_client)
     universe = list_universe(reader, bucket)
     window = compute_window(universe, GROUP_ID)
@@ -357,11 +358,35 @@ def _run_turma_phase(
         own_group_id=GROUP_ID,
     )
     keys = persist_turma(OwnPrefixWriter(s3_client, bucket), tables, duckdb_path)
+    _log_turma_timing(
+        started,
+        sum(len(peer.chaves_silver) for peer in peers),
+        len(universe),
+    )
     excluded = [
         (e.group_id, names[e.group_id]["sigla"], e.motivo)
         for e in sorted(exclusions, key=lambda e: e.group_id)
     ]
     return keys, excluded
+
+
+def _handle_turma_failure(error: TurmaReadError) -> int:
+    """Falha total da fase da turma: as saídas próprias já foram gravadas."""
+    LOGGER.error(
+        "Fase da turma falhou: %s. Silver e gold próprias mantidas; "
+        "turma.duckdb anterior preservado.",
+        error,
+    )
+    return 3
+
+
+def _log_turma_timing(started: float, partitions: int, collections: int) -> None:
+    LOGGER.info(
+        "Fase da turma: %.2f s, partições lidas=%d, coleções=%d",
+        time.perf_counter() - started,
+        partitions,
+        collections,
+    )
 
 
 def _rebuild_silver(responsavel: str, somente_propria: bool = False) -> int:
@@ -393,7 +418,10 @@ def _rebuild_silver(responsavel: str, somente_propria: bool = False) -> int:
     if somente_propria:
         return 0
 
-    turma_keys, turma_exclusions = _run_turma_phase(s3_client, bucket)
+    try:
+        turma_keys, turma_exclusions = _run_turma_phase(s3_client, bucket)
+    except TurmaReadError as error:
+        return _handle_turma_failure(error)
     print("Turma gravada:")
     for key in turma_keys:
         print(f"  {key}")
