@@ -1,0 +1,303 @@
+"""Dados e figuras da página da turma (só lê `turma.duckdb`, sem S3)."""
+
+import os
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import plotly.graph_objects as go
+
+from tcg_pipeline.dashboard_data import (
+    _normalize_currency,
+    _records,
+    format_money,
+    format_number,
+    format_percent,
+)
+from tcg_pipeline.queries import (
+    query_pergunta_3,
+    query_pergunta_4_turma,
+    query_pergunta_5,
+)
+
+DashboardRow = dict[str, Any]
+
+HIGHLIGHT_COLOR = "#c85e45"
+_PALETTE = [
+    "#2f7156",
+    "#c88b2f",
+    "#547d9a",
+    "#7d6b8f",
+    "#83a47b",
+    "#bb806f",
+    "#62766b",
+    "#a0b46c",
+    "#4f9d9d",
+    "#9a6f4f",
+]
+_LAYOUT = {
+    "paper_bgcolor": "rgba(0,0,0,0)",
+    "plot_bgcolor": "rgba(255,255,255,.45)",
+    "font": {"family": "DM Sans, sans-serif", "color": "#20352d"},
+}
+
+
+def get_turma_database_path() -> Path:
+    configured_path = os.getenv("TURMA_DB_PATH")
+    if configured_path:
+        return Path(configured_path).expanduser().resolve()
+    return Path(__file__).resolve().parents[2] / "turma.duckdb"
+
+
+def missing_turma_message(database_path: Path) -> str:
+    return (
+        f"Não encontrei o banco da turma em {database_path}. Rode "
+        "`python -m tcg_pipeline.cli rebuild --responsavel ...` e tente novamente."
+    )
+
+
+def open_turma_database(
+    database_path: Path | None = None,
+) -> duckdb.DuckDBPyConnection:
+    resolved_path = (
+        Path(database_path).expanduser().resolve()
+        if database_path is not None
+        else get_turma_database_path()
+    )
+    if not resolved_path.is_file():
+        raise FileNotFoundError(missing_turma_message(resolved_path))
+    return duckdb.connect(str(resolved_path), read_only=True)
+
+
+def _pick(row: DashboardRow, name: str, currency: str) -> Any:
+    return row[f"{name}_{currency.lower()}"]
+
+
+def get_turma_pergunta_3_data(connection, currency: str = "BRL") -> list[DashboardRow]:
+    currency = _normalize_currency(currency)
+    rows = _records(query_pergunta_3(connection))
+    first_usd: dict[int, float] = {}
+    for row in sorted(rows, key=lambda r: (r["group_id"], r["data"])):
+        row["valor"] = _pick(row, "valor", currency)
+        if currency == "BRL":
+            row["indice"] = row["indice_base_100"]
+            continue
+        base = first_usd.setdefault(row["group_id"], row["valor_usd"])
+        row["indice"] = (
+            row["valor_usd"] / base * 100 if base and row["valor_usd"] is not None else None
+        )
+    return rows
+
+
+def get_turma_pergunta_4_data(connection, currency: str = "BRL") -> list[DashboardRow]:
+    currency = _normalize_currency(currency)
+    rows = _records(query_pergunta_4_turma(connection))
+    for row in rows:
+        row["valor"] = _pick(row, "valor", currency)
+    return rows
+
+
+def get_turma_pergunta_5_data(connection, currency: str = "BRL") -> list[DashboardRow]:
+    currency = _normalize_currency(currency)
+    rows = _records(query_pergunta_5(connection))
+    for row in rows:
+        row["retorno"] = _pick(row, "retorno", currency)
+        row["volatilidade"] = _pick(row, "volatilidade", currency)
+    return rows
+
+
+def get_turma_limites_data(connection) -> DashboardRow:
+    first, last = connection.execute(
+        "SELECT MIN(data), MAX(data) FROM fato_preco_turma"
+    ).fetchone()
+    colecoes = _records(
+        connection.execute(
+            "SELECT group_id, sigla, nome, e_aluno, situacao, datas_na_janela, "
+            "motivo_exclusao, motivo_exclusao_p3 "
+            "FROM dim_colecao_turma ORDER BY group_id"
+        )
+    )
+    return {
+        "data_inicial": first,
+        "data_final": last,
+        "colecoes": colecoes,
+        "excluidas": [
+            {"group_id": c["group_id"], "sigla": c["sigla"], "motivo": c["motivo_exclusao"]}
+            for c in colecoes
+            if c["situacao"] == "excluida"
+        ],
+        "fora_da_pergunta_3": [
+            {"group_id": c["group_id"], "sigla": c["sigla"], "motivo": c["motivo_exclusao_p3"]}
+            for c in colecoes
+            if c["situacao"] == "incluida" and c["motivo_exclusao_p3"]
+        ],
+    }
+
+
+def _ordered_by_student(rows: list[DashboardRow]) -> list[str]:
+    """Siglas com a coleção do aluno primeiro, as demais em ordem alfabética."""
+    student = {r["sigla"] for r in rows if r["e_aluno"]}
+    others = sorted({r["sigla"] for r in rows} - student)
+    return sorted(student) + others
+
+
+def build_question_3_figure(rows: list[DashboardRow], currency: str = "BRL") -> go.Figure:
+    figure = go.Figure()
+    siglas = _ordered_by_student(rows)
+    colors = {}
+    palette = iter(_PALETTE * 3)
+    for sigla in siglas:
+        group = sorted((r for r in rows if r["sigla"] == sigla), key=lambda r: r["data"])
+        is_student = group[0]["e_aluno"]
+        colors[sigla] = HIGHLIGHT_COLOR if is_student else next(palette)
+        figure.add_trace(
+            go.Scatter(
+                x=[r["data"] for r in group],
+                y=[r["indice"] for r in group],
+                mode="lines+markers",
+                name=sigla,
+                line={"color": colors[sigla], "width": 5 if is_student else 2},
+                marker={"size": 9 if is_student else 6},
+                opacity=1.0 if is_student else 0.8,
+                customdata=[
+                    [format_money(r["valor"], currency), r["cartas_coorte"]] for r in group
+                ],
+                hovertemplate=(
+                    "%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<br>Valor da coorte: "
+                    "%{customdata[0]} (%{customdata[1]} cartas)"
+                    "<extra>%{fullData.name}</extra>"
+                ),
+            )
+        )
+    ptax = {}
+    for row in rows:
+        ptax.setdefault(row["data"], (row["ptax_cotacao"], row["indice_ptax_base_100"]))
+    dates = sorted(ptax)
+    figure.add_trace(
+        go.Scatter(
+            x=dates,
+            y=[ptax[d][1] for d in dates],
+            mode="lines+markers",
+            name="PTAX (base 100)",
+            line={"color": "#20352d", "width": 2, "dash": "dash"},
+            marker={"size": 5},
+            customdata=[[format_number(ptax[d][0], 4)] for d in dates],
+            hovertemplate=(
+                "%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<br>PTAX venda: "
+                "R$ %{customdata[0]}<extra>PTAX</extra>"
+            ),
+        )
+    )
+    figure.add_hline(y=100, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.update_layout(
+        **_LAYOUT,
+        height=430,
+        margin={"l": 16, "r": 20, "t": 20, "b": 10},
+        hovermode="closest",
+        legend={"orientation": "h", "y": 1.14, "x": 0},
+        xaxis={"title": None, "showgrid": False, "type": "date", "tickformat": "%d/%m",
+               "dtick": 86_400_000, "hoverformat": "%d/%m/%Y"},
+        yaxis={"title": f"Índice da coorte em {currency} (base 100)", "gridcolor": "#dce5df"},
+    )
+    return figure
+
+
+def _q4_label(group: list[DashboardRow]) -> str:
+    first = group[0]
+    sigla = f"<b>{first['sigla']}</b>" if first["e_aluno"] else first["sigla"]
+    return (
+        f"{sigla} · {first['cartas_necessarias_80']} cartas p/ 80% · "
+        f"{first['cartas_fora']} fora"
+    )
+
+
+def build_question_4_turma_figure(
+    rows: list[DashboardRow], currency: str = "BRL"
+) -> go.Figure:
+    siglas = _ordered_by_student(rows)
+    groups = {s: [r for r in rows if r["sigla"] == s] for s in siglas}
+    labels = {s: _q4_label(g) for s, g in groups.items()}
+    rarities = sorted({r["raridade"] for r in rows})
+    figure = go.Figure()
+    for index, rarity in enumerate(rarities):
+        values, texts, custom = [], [], []
+        for sigla in siglas:
+            row = next((r for r in groups[sigla] if r["raridade"] == rarity), None)
+            percent = row["participacao_percentual"] if row else 0.0
+            values.append(percent)
+            texts.append(f"{format_number(percent, 1)}%" if percent > 3.0 else "")
+            custom.append(
+                [
+                    format_number(percent),
+                    format_money(row["valor"], currency) if row else "—",
+                    row["cartas_raridade"] if row else 0,
+                ]
+            )
+        figure.add_trace(
+            go.Bar(
+                name=rarity,
+                x=values,
+                y=[labels[s] for s in siglas],
+                orientation="h",
+                visible=True,
+                marker_color=_PALETTE[index % len(_PALETTE)],
+                text=texts,
+                textposition="inside",
+                insidetextanchor="middle",
+                customdata=custom,
+                hovertemplate=(
+                    f"{rarity}<br>%{{customdata[0]}}% do valor<br>"
+                    "%{customdata[1]} · %{customdata[2]} cartas<extra></extra>"
+                ),
+            )
+        )
+    figure.update_layout(
+        **_LAYOUT,
+        barmode="stack",
+        height=max(220, 70 + 48 * len(siglas)),
+        margin={"l": 12, "r": 18, "t": 14, "b": 8},
+        legend={"orientation": "h", "y": -0.12, "x": 0},
+        xaxis={"range": [0, 100], "ticksuffix": "%", "title": None},
+        yaxis={"autorange": "reversed", "title": None, "showgrid": False},
+    )
+    return figure
+
+
+def build_question_5_figure(rows: list[DashboardRow], currency: str = "BRL"):
+    """Dispersão risco × retorno; None quando nenhuma carta atende às regras."""
+    if not rows:
+        return None
+    figure = go.Figure()
+    palette = iter(_PALETTE * 3)
+    for sigla in _ordered_by_student(rows):
+        group = [r for r in rows if r["sigla"] == sigla]
+        is_student = group[0]["e_aluno"]
+        color = HIGHLIGHT_COLOR if is_student else next(palette)
+        figure.add_trace(
+            go.Scatter(
+                x=[r["volatilidade"] for r in group],
+                y=[r["retorno"] for r in group],
+                mode="markers",
+                name=sigla,
+                marker={"color": color, "size": 11 if is_student else 8,
+                        "line": {"width": 1, "color": "#ffffff"}},
+                customdata=[[r["nome"], r["image_url"], r["url"]] for r in group],
+                text=[format_percent(r["retorno"]) for r in group],
+                hovertemplate=(
+                    "%{customdata[0]}<br>Retorno: %{text}<br>"
+                    "Volatilidade: %{x:.2f}%<extra>%{fullData.name}</extra>"
+                ),
+            )
+        )
+    figure.add_hline(y=0, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.update_layout(
+        **_LAYOUT,
+        height=470,
+        margin={"l": 16, "r": 20, "t": 20, "b": 10},
+        legend={"orientation": "h", "y": 1.12, "x": 0},
+        xaxis={"title": f"Volatilidade diária em {currency} (desvio-padrão amostral, %)",
+               "gridcolor": "#dce5df", "ticksuffix": "%"},
+        yaxis={"title": f"Retorno do período em {currency}", "gridcolor": "#dce5df",
+               "ticksuffix": "%"},
+    )
+    return figure
