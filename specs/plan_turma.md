@@ -18,7 +18,7 @@ flowchart LR
     subgraph lake["Bucket do data lake (S3)"]
         pares[("silver/ dos pares")]
         propria[("silver/ da coleção 24587")]
-        goldp[("gold/group_id=24587/ em Parquet")]
+        goldp[("gold/group_id=24587/turma/ em Parquet")]
     end
 
     subgraph rebuild["Comando rebuild"]
@@ -49,7 +49,7 @@ flowchart LR
     pagina -->|"lê, somente leitura"| turma
 ```
 
-Fluxo de dados: silver dos pares → leitor → construtor → `turma.duckdb` e Parquet em `gold/group_id=24587/` → página `turma` do dashboard. O `gold.duckdb` continua vindo só do fluxo atual.
+Fluxo de dados: silver dos pares → leitor → construtor → `turma.duckdb` e Parquet em `gold/group_id=24587/turma/` → página `turma` do dashboard. O `gold.duckdb` continua vindo só do fluxo atual.
 
 ## Módulos novos e contratos
 
@@ -82,7 +82,7 @@ Atende RF-25, RF-26, RF-27 e RNF-06.
   - grava cada tabela em `gold/group_id=24587/turma/<tabela>.parquet`;
   - cria o `turma.duckdb` em arquivo temporário na mesma pasta e troca pelo definitivo com `os.replace` só no fim, então uma falha no meio preserva o `turma.duckdb` anterior;
   - nunca abre nem altera o `gold.duckdb`.
-- **`OwnPrefixWriter`:** adaptador de escrita que só aceita `put_object` com chave iniciada por `gold/group_id=24587/`, recusa qualquer outra chave com erro e não oferece remoção.
+- **`OwnPrefixWriter`:** adaptador de escrita que só aceita `put_object` com chave iniciada por `gold/group_id=24587/turma/` (recusa também `..`), recusa qualquer outra chave com erro `WriteOutsidePrefixError` e não oferece remoção nem cópia. É o único ponto de escrita no S3 da extensão; um teste estático confere que `put_object(` aparece uma só vez nos módulos da turma.
 - **Seleção de acabamento (RF-27):** fica num fragmento SQL compartilhado (`queries/selecao_turma.sql`, ver abaixo), e não em Python, para que as três perguntas usem exatamente a mesma regra.
 
 ### 3. Queries das perguntas — `src/tcg_pipeline/queries/`
@@ -187,7 +187,7 @@ Ordem de escrita: o teste primeiro, com falha confirmada, depois a implementaç�
 - **Rótulo de data e linhas retroativas dos pares:** podem distorcer os índices; o plano só avisa (RF-32), como a spec.
 - **PTAX vazia no último dia:** o ASOF usa o fechamento anterior até o `fix-ptax` e um novo `rebuild`.
 - **Dependência de dois arquivos no dashboard:** sem o `turma.duckdb`, a página da turma mostra a orientação, e o resto do dashboard segue funcionando.
-- **Escrita real no bucket:** o único `rebuild` real da entrega grava só em `gold/group_id=24587/` e em `turma.duckdb`; o teste de prefixo e o escritor restrito reduzem o risco, mas a conferência final no bucket é manual.
+- **Escrita real no bucket:** o único `rebuild` real da entrega grava só em `gold/group_id=24587/turma/` e em `turma.duckdb`; o teste de prefixo e o escritor restrito reduzem o risco, mas a conferência final no bucket é manual.
 
 ## Ordem de entrega e marcos
 
