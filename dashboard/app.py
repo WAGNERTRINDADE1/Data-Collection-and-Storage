@@ -9,6 +9,11 @@ SOURCE_PATH = Path(__file__).resolve().parents[1] / "src"
 if str(SOURCE_PATH) not in sys.path:
     sys.path.insert(0, str(SOURCE_PATH))
 
+DASHBOARD_PATH = Path(__file__).resolve().parent
+if str(DASHBOARD_PATH) not in sys.path:
+    sys.path.insert(0, str(DASHBOARD_PATH))
+
+from estilo import aplicar_estilo
 from tcg_pipeline.dashboard_data import (
     build_question_2_figure,
     build_question_4_figure,
@@ -29,45 +34,7 @@ st.set_page_config(
     page_icon="📊",
     layout="wide",
 )
-st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
-    :root {
-        --ink: #20352d;
-        --muted: #64766d;
-        --line: #dce5df;
-        --paper: #f5f8f5;
-        --green: #2f7156;
-        --coral: #c85e45;
-        --gold: #c88b2f;
-    }
-    .stApp {
-        background: linear-gradient(145deg, #f8faf7 0%, #edf3ef 100%);
-        color: var(--ink);
-        font-family: "DM Sans", "Avenir Next", sans-serif;
-    }
-    [data-testid="stHeader"] { background: transparent; }
-    .block-container { max-width: 1280px; padding-top: 2rem; padding-bottom: 4rem; }
-    h1, h2, h3 { color: var(--ink); letter-spacing: 0; }
-    h1 { font-weight: 700; }
-    [data-testid="stMetric"] {
-        background: rgba(255,255,255,.72);
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        padding: 14px 16px;
-    }
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        border-color: var(--line);
-        border-radius: 6px;
-        background: rgba(255,255,255,.74);
-    }
-    div[data-testid="stRadio"] > label { color: var(--muted); }
-    a { color: var(--green) !important; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+aplicar_estilo()
 
 
 def _format_period(start_date: Any, end_date: Any) -> str:

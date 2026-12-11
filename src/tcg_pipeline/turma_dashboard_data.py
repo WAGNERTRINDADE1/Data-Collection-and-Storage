@@ -25,8 +25,8 @@ DashboardRow = dict[str, Any]
 HIGHLIGHT_COLOR = "#c85e45"
 _LAYOUT = {
     "paper_bgcolor": "rgba(0,0,0,0)",
-    "plot_bgcolor": "rgba(255,255,255,.45)",
-    "font": {"family": "DM Sans, sans-serif", "color": "#20352d"},
+    "plot_bgcolor": "rgba(0,0,0,0)",
+    "font": {"family": "DM Sans, sans-serif"},
 }
 
 
@@ -338,7 +338,7 @@ def build_question_3_figure(
             y=[ptax[d][1] for d in dates],
             mode="lines+markers",
             name="PTAX (base 100)",
-            line={"color": "#20352d", "width": 2, "dash": "dash"},
+            line={"color": "#808080", "width": 2, "dash": "dash"},
             marker={"size": 5},
             customdata=[[format_number(ptax[d][0], 4)] for d in dates],
             hovertemplate=(
@@ -347,7 +347,7 @@ def build_question_3_figure(
             ),
         )
     )
-    figure.add_hline(y=100, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.add_hline(y=100, line_dash="dot", line_color="#808080", opacity=0.8)
     figure.update_layout(
         **_LAYOUT,
         height=430,
@@ -356,7 +356,7 @@ def build_question_3_figure(
         legend={"orientation": "h", "y": 1.14, "x": 0},
         xaxis={"title": None, "showgrid": False, "type": "date", "tickformat": "%d/%m",
                "dtick": 86_400_000, "hoverformat": "%d/%m/%Y"},
-        yaxis={"title": f"Índice da coorte em {currency} (base 100)", "gridcolor": "#dce5df"},
+        yaxis={"title": f"Índice da coorte em {currency} (base 100)", "gridcolor": "rgba(128,128,128,.25)"},
     )
     return figure
 
@@ -446,7 +446,7 @@ def build_question_5_figure(
                 mode="markers",
                 name=sigla,
                 marker={"color": color, "size": 11 if is_student else 8,
-                        "line": {"width": 1, "color": "#ffffff"}},
+                        "line": {"width": 1, "color": "rgba(128,128,128,.7)"}},
                 customdata=[[r["nome"], r["image_url"], r["url"]] for r in group],
                 text=[format_percent(r["retorno"]) for r in group],
                 hovertemplate=(
@@ -455,15 +455,15 @@ def build_question_5_figure(
                 ),
             )
         )
-    figure.add_hline(y=0, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.add_hline(y=0, line_dash="dot", line_color="#808080", opacity=0.8)
     figure.update_layout(
         **_LAYOUT,
         height=470,
         margin={"l": 16, "r": 20, "t": 20, "b": 10},
         legend={"orientation": "h", "y": 1.12, "x": 0},
         xaxis={"title": f"Volatilidade diária em {currency} (desvio-padrão amostral, %)",
-               "gridcolor": "#dce5df", "ticksuffix": "%"},
-        yaxis={"title": f"Retorno do período em {currency}", "gridcolor": "#dce5df",
+               "gridcolor": "rgba(128,128,128,.25)", "ticksuffix": "%"},
+        yaxis={"title": f"Retorno do período em {currency}", "gridcolor": "rgba(128,128,128,.25)",
                "ticksuffix": "%"},
     )
     return figure

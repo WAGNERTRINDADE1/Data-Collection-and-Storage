@@ -288,13 +288,13 @@ def build_question_2_figure(rows: list[DashboardRow]) -> go.Figure:
                 hovertemplate="%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<extra>%{fullData.name}</extra>",
             )
         )
-    figure.add_hline(y=100, line_dash="dot", line_color="#94a49b", opacity=0.8)
+    figure.add_hline(y=100, line_dash="dot", line_color="#808080", opacity=0.8)
     figure.update_layout(
         height=390,
         margin={"l": 16, "r": 20, "t": 20, "b": 10},
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(255,255,255,.45)",
-        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"family": "DM Sans, sans-serif"},
         hovermode="x unified",
         legend={"orientation": "h", "y": 1.12, "x": 0},
         xaxis={
@@ -305,7 +305,7 @@ def build_question_2_figure(rows: list[DashboardRow]) -> go.Figure:
             "dtick": 86_400_000,
             "hoverformat": "%d/%m/%Y",
         },
-        yaxis={"title": "Índice (D0 = 100)", "gridcolor": "#dce5df"},
+        yaxis={"title": "Índice (D0 = 100)", "gridcolor": "rgba(128,128,128,.25)"},
     )
     return figure
 
@@ -358,8 +358,8 @@ def build_question_4_figure(rows: list[DashboardRow]) -> go.Figure:
         height=190,
         margin={"l": 12, "r": 18, "t": 14, "b": 8},
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(255,255,255,.45)",
-        font={"family": "DM Sans, sans-serif", "color": "#20352d"},
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"family": "DM Sans, sans-serif"},
         legend={"orientation": "h", "y": -0.15, "x": 0},
         xaxis={"range": [0, 100], "ticksuffix": "%", "title": None},
         yaxis={"showticklabels": False, "showgrid": False, "title": None},
