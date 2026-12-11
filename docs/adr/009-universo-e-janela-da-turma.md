@@ -1,6 +1,6 @@
 # ADR-009 — Universo e janela da turma
 
-- **Status:** Proposto (aguarda revisão do aluno)
+- **Status:** Aceito
 - **Requisitos atendidos:** RF-22, RF-23, RF-28, RF-29, RF-30
 - **Objetivos atendidos:** OBJ-03, OBJ-04, OBJ-05
 
@@ -20,7 +20,7 @@ O OBJ-03 exige comparar coleções "no mesmo período e na mesma base". As pergu
 2. **Janela comum:** começa na primeira data de `preco_diario` da silver desta coleção (hoje 2026-12-07) e vai até a maior data de `preco_diario` do universo.
 3. **Primeiro e último dia:** em cada coleção, a primeira e a última data dentro da janela.
 4. **Exclusão:** a coleção com menos de 2 datas na janela é excluída e aparece no dashboard como "excluída: motivo".
-5. **Preço ausente na pergunta 3:** a coorte da coleção é fixa e formada pelas cartas com preço em todas as datas da coleção na janela. Nada é interpolado nem substituído por zero. A justificativa e a pergunta em aberto estão em RF-28 da `specs/spec_turma.md`.
+5. **Preço ausente na pergunta 3:** a coorte da coleção é fixa e formada pelas cartas com preço em todas as datas da coleção na janela, no mínimo 10 cartas. Abaixo disso a coleção sai só da pergunta 3, com motivo, e continua nas perguntas 4 e 5. Nada é interpolado nem substituído por zero. A seleção da coorte pela janela inteira é aceita. A justificativa está em RF-28 da `specs/spec_turma.md`.
 
 ## Alternativas:
 
@@ -34,6 +34,6 @@ O OBJ-03 exige comparar coleções "no mesmo período e na mesma base". As pergu
 
 - Com os dados de 2026-12-10, nove coleções entram (as que têm 2 ou mais datas a partir de 07/12) e quatro são excluídas. Só 23821 e POR têm 3 datas, então quase nenhum par passa o mínimo de 3 observações da pergunta 5.
 - O universo, a janela e as exclusões mudam a cada `rebuild`, conforme o bucket. O resultado não é fixo entre execuções.
-- O rótulo de data pode diferir entre coleções, e a janela não corrige isso. Há uma pergunta em aberto em `specs/spec_turma.md`.
-- A coorte completa pode ficar pequena em séries com muitas lacunas. O tamanho mínimo é pergunta em aberto.
+- O rótulo de data de cada coleção é aceito como está, com aviso no dashboard; a janela não o corrige.
+- A coorte completa pode ficar pequena em séries com muitas lacunas. O mínimo é de 10 cartas; abaixo disso a coleção sai só da pergunta 3.
 - A regra reutiliza a seleção de acabamento do ADR-006, que está "Proposta para revisão".

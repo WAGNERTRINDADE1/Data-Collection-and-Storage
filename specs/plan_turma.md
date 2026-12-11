@@ -79,7 +79,7 @@ Atende RF-25, RF-26, RF-27 e RNF-06.
 - **Conversão para reais:** ASOF join em DuckDB com `cotacao_venda` da `cambio_diario` da silver própria, como no ADR-007. Para as colunas de saída, `cotacao_aplicada` e `data_ptax`. Sem PTAX anterior, `market_price_brl` fica nulo.
 - **Nomes das coleções:** tabela fixa de referência do spec; para o grupo fora da tabela (23237), a sigla e o nome da `silver/colecao`; sem `silver/colecao`, só o id.
 - **`persist_turma(own_writer, tables, duckdb_path="turma.duckdb") -> list[str]`:**
-  - grava cada tabela em `gold/group_id=24587/<tabela>.parquet`;
+  - grava cada tabela em `gold/group_id=24587/turma/<tabela>.parquet`;
   - cria o `turma.duckdb` em arquivo temporário na mesma pasta e troca pelo definitivo com `os.replace` só no fim, então uma falha no meio preserva o `turma.duckdb` anterior;
   - nunca abre nem altera o `gold.duckdb`.
 - **`OwnPrefixWriter`:** adaptador de escrita que só aceita `put_object` com chave iniciada por `gold/group_id=24587/`, recusa qualquer outra chave com erro e não oferece remoção.
@@ -96,7 +96,7 @@ Funções novas em `queries/__init__.py` (as três existentes não mudam), cada 
 | `query_pergunta_5` | `pergunta_5.sql` | RF-30 | carta (coleção, produto, acabamento) |
 
 - **`selecao_turma.sql` (fragmento):** define `d0_turma` (primeiro dia de cada coleção incluída) e `acabamento_fixo` (maior `market_price_usd` não nulo em D0 e, em empate, menor `acabamento`). As três queries recebem o fragmento por concatenação no início do `WITH`. Carta sem preço em D0 não tem acabamento fixado e sai.
-- **Pergunta 3:** colunas `group_id`, `sigla`, `e_aluno`, `data`, `valor_brl`, `valor_usd`, `indice_base_100`, `ptax_cotacao`, `indice_ptax_base_100`, `cartas_coorte`, `cartas_fora_coorte`. A coorte são as cartas (sem `Code Card`) com preço não nulo em todas as datas da coleção na janela. A PTAX vem de `cotacao_aplicada` do próprio fato, com base 100 na primeira data da janela presente no fato.
+- **Pergunta 3:** colunas `group_id`, `sigla`, `e_aluno`, `data`, `valor_brl`, `valor_usd`, `indice_base_100`, `ptax_cotacao`, `indice_ptax_base_100`, `cartas_coorte`, `cartas_fora_coorte`. A coorte são as cartas (sem `Code Card`) com preço não nulo em todas as datas da coleção na janela. A PTAX vem de `cotacao_aplicada` do próprio fato, com base 100 na primeira data da janela presente no fato. A coleção com menos de 10 cartas na coorte não entra na pergunta 3 (motivo em `motivo_exclusao_p3` de `dim_colecao_turma`) e segue nas perguntas 4 e 5.
 - **Pergunta 4 por coleção:** colunas `group_id`, `sigla`, `raridade`, `valor_brl`, `participacao_percentual`, `cartas_necessarias_80`, `total_cartas_consideradas`, `cartas_fora`. Só cartas com raridade e preço não nulo no último dia da coleção, sem `Code Card`.
 - **Pergunta 5:** colunas `group_id`, `sigla`, `product_id`, `acabamento`, `nome`, `image_url`, `url`, `preco_inicial_usd`, `preco_final_usd`, `retorno_brl`, `volatilidade_brl`, `observacoes`, `retornos_diarios`. Filtros: preço do acabamento fixado acima de US$ 5 em D0, 3 ou mais observações e 2 ou mais retornos diários entre datas consecutivas de calendário; desvio amostral. `Code Card` não é excluído.
 - **Moeda:** as queries devolvem valores em BRL e em USD onde o enunciado pede a opção em dólar. Índices e percentuais não mudam com a moeda, como no dashboard atual.
@@ -115,13 +115,13 @@ Funções novas em `queries/__init__.py` (as três existentes não mudam), cada 
 
 - `python -m tcg_pipeline.cli rebuild --responsavel "<nome>"` passa a executar, depois da silver e da gold próprias, a fase da turma (leitor, construtor e `persist_turma`).
 - `--somente-propria` pula a fase da turma: o comando fica idêntico ao de hoje (silver e gold próprias), não lista nem lê nenhum par e não toca no `turma.duckdb`.
-- **Falha da fase da turma:** a silver e a gold próprias já foram gravadas antes dela, então ficam preservadas. O erro é registrado sem credenciais, o `turma.duckdb` anterior é mantido e o comando termina com código 3. Coleções excluídas não são falha. **A confirmar** (spec, pergunta em aberto 7).
+- **Falha da fase da turma:** a silver e a gold próprias já foram gravadas antes dela, então ficam preservadas. O erro é registrado sem credenciais, o `turma.duckdb` anterior é mantido e o comando termina com código 3. Coleções excluídas não são falha. Decisão fechada na T-27.
 - Saída: a fase da turma imprime as chaves gravadas e a lista de coleções excluídas com o motivo, num bloco "Turma gravada:" depois do bloco "Gold gravadas:".
-- **Exceção ao RNF-07, a aprovar:** o teste existente `test_rebuild_command_loads_env_builds_silver_then_gold_and_prints_results` compara a saída exata do `rebuild` e usa um S3 de mentira, então a fase da turma o quebraria. A mudança proposta é acrescentar `--somente-propria` à chamada desse teste (uma linha), que continua verificando exatamente o que verifica hoje. Alternativa que dispensa tocar no teste: tornar a fase da turma opt-in (`--turma`) e eliminar o `--somente-propria`. O plano assume a primeira opção, que atende o pedido do aluno.
+- **Exceção ao RNF-07, aprovada:** o teste existente `test_rebuild_command_loads_env_builds_silver_then_gold_and_prints_results` compara a saída exata do `rebuild` e usa um S3 de mentira, então a fase da turma o quebraria. A mudança aprovada é acrescentar `--somente-propria` à chamada desse teste (uma linha), que continua verificando exatamente o que verifica hoje. A alternativa de tornar a fase da turma opt-in (`--turma`) foi descartada pelo aluno.
 
 ## Esquema das tabelas novas
 
-Todas em `turma.duckdb` e em Parquet em `gold/group_id=24587/<tabela>.parquet`. Os tipos DuckDB valem para o banco; os tipos Arrow valem para o Parquet.
+Todas em `turma.duckdb` e em Parquet em `gold/group_id=24587/turma/<tabela>.parquet`. Os tipos DuckDB valem para o banco; os tipos Arrow valem para o Parquet.
 
 | Tabela | Coluna | DuckDB | Arrow | Observação |
 |---|---|---|---|---|
@@ -141,6 +141,8 @@ Todas em `turma.duckdb` e em Parquet em `gold/group_id=24587/<tabela>.parquet`. 
 | | `data_lancamento` | DATE | date32 | pode ser nulo se a silver não trouxer |
 | | `e_aluno` | BOOLEAN | bool | verdadeiro só para 24587 |
 | | `datas_na_janela` | INTEGER | int32 | 0 para as excluídas por data |
+| | `cartas_coorte_p3` | INTEGER | int32 | cartas na coorte da pergunta 3 |
+| | `motivo_exclusao_p3` | VARCHAR | string | preenchido se a coorte tem menos de 10 cartas; a coleção segue nas perguntas 4 e 5 |
 
 Regras: `fato_preco_turma` não tem chave duplicada em (`data`, `group_id`, `product_id`, `acabamento`) e só tem coleções incluídas; `dim_colecao_turma` tem uma linha para cada coleção do universo, incluindo as excluídas.
 
@@ -155,6 +157,7 @@ Todos sem rede e sem credenciais reais (RNF-08). Os testes novos ficam em `tests
 | Poda: partições anteriores ao início nunca são baixadas | `poda_data` | RF-23, RF-24 |
 | Coluna extra ignorada | `leitura_pares` | RF-24 |
 | **Coleção excluída** por 1 data na janela, com motivo no `dim_colecao_turma` | `colecao_excluida` | RF-23, RF-32 |
+| **Coorte de 9 cartas** sai só da pergunta 3 e segue nas perguntas 4 e 5 | `coorte_minima` | RF-28 |
 | **Schema inválido** (falta `market_price`) exclui só essa coleção | `schema_invalido` | RF-24 |
 | **Moeda diferente de USD** exclui a coleção | `moeda_nao_usd` | RF-24 |
 | **Falha total do bucket** (listagem falha): código 3, silver e gold próprias preservadas, `turma.duckdb` anterior intacto | `falha_total_bucket` | RF-24, RNF-06 |
@@ -178,7 +181,7 @@ Ordem de escrita: o teste primeiro, com falha confirmada, depois a implementaç�
 
 - **Prazo:** a implementação inteira precisa terminar em cerca de um dia e meio. A ordem de entrega abaixo corta o que for opcional primeiro.
 - **Teste de `rebuild` existente:** a fase da turma quebraria o teste atual sem a linha aprovada em `--somente-propria`.
-- **Perguntas em aberto do spec:** coorte mínima (2), desvio amostral e `Code Card` (3), "por coleção" (4), rótulo de data, linhas retroativas e moeda (5), falha total (7). O plano assume os padrões do próprio spec e do ADR-009; mudar um deles muda a query correspondente.
+- **Decisões fechadas na T-27:** coorte mínima de 10 cartas só para a pergunta 3, desvio amostral, `Code Card` mantido na pergunta 5, retroativo ignorado com aviso, moeda diferente de USD exclui a coleção, rótulo de data aceito com aviso e falha total com código 3. Mudar uma delas muda a query ou a regra correspondente.
 - **Série curta:** com 2 datas na janela na maioria dos pares, a pergunta 5 quase não terá pontos, e as perguntas 3 e 4 serão muito curtas. O dashboard avisa em vez de esconder.
 - **POR excluída ou sem partições:** se a própria coleção tiver menos de 2 datas, a janela e a base da PTAX ficam indefinidas. O plano trata como erro registrado e fase da turma não executada.
 - **Rótulo de data e linhas retroativas dos pares:** podem distorcer os índices; o plano só avisa (RF-32), como a spec.
@@ -190,7 +193,7 @@ Ordem de escrita: o teste primeiro, com falha confirmada, depois a implementaç�
 
 Horários são **hipótese** de planejamento, sobre o prazo de sexta à noite.
 
-1. **M0 — Revisão (quinta, 10/12):** o aluno revisa spec, ADRs e este plano e responde às perguntas em aberto; só depois saem as tarefas.
+1. **M0 — Revisão (quinta, 10/12):** o aluno revisa spec, ADRs e este plano, e as decisões ficam fechadas na T-27.
 2. **M1 — Leitor e janela (quinta à noite):** fixtures sintéticas, `ReadOnlyS3`, universo, janela, poda, exclusões e leitura somente leitura. Testes: `universo`, `janela`, `poda_data`, `leitura_pares`, `colecao_excluida`, `schema_invalido`, `moeda_nao_usd`.
 3. **M2 — Construtor e tabelas (quinta à noite ou sexta cedo):** conversão, seleção de acabamento, três tabelas, `persist_turma` com troca atômica e `OwnPrefixWriter`. Testes: `conversao_turma`, `selecao_turma`, `tabelas_turma`, `escrita_fora_do_prefixo`.
 4. **M3 — Queries (sexta de manhã):** perguntas 3, 4 por coleção e 5 com os exemplos do spec. Testes: `pergunta_3`, `pergunta_4_turma`, `pergunta_5`.

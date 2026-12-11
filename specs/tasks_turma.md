@@ -29,7 +29,7 @@ Cada tarefa de implementação é um commit separado, no formato indicado, e cab
 ### T-27 — Fechar as decisões da turma na spec e nos ADRs
 
 Aplicar as decisões do aluno na spec, no plano e nos ADR-009 e ADR-010, sem código.
-- **Coorte da pergunta 3:** no mínimo 10 cartas; abaixo disso a coleção é excluída, com motivo. Trocar o exemplo do RF-28 para uma coleção de 10 cartas (cinco de US$ 10 para US$ 12 e cinco de US$ 20 para US$ 22, PTAX de venda 5,00 e 5,50): valores diários R$ 750,00 e R$ 935,00, índice 100 e 124,67, PTAX 100 e 110.
+- **Coorte da pergunta 3:** no mínimo 10 cartas; abaixo disso a coleção sai só da pergunta 3, com motivo, e segue nas perguntas 4 e 5. Trocar o exemplo do RF-28 para uma coleção de 10 cartas (cinco de US$ 10 para US$ 12 e cinco de US$ 20 para US$ 22, PTAX de venda 5,00 e 5,50): valores diários R$ 750,00 e R$ 935,00, índice 100 e 124,67, PTAX 100 e 110.
 - **Pergunta 5:** desvio-padrão amostral (n−1); `Code Card` não é excluído; filtro de US$ 5 no preço do acabamento fixado em D0.
 - **Pergunta 4:** por coleção, como na tabela do enunciado, com a POR destacada (acrescentar ao RF-29 e ao RF-31).
 - **Colunas extras** (inclusive `cadastro_retroativo`): ignoradas, com aviso nos limites do dado (RF-32).
@@ -117,14 +117,14 @@ Implementar `build_turma_tables`: montar `fato_preco_turma`, `dim_produto_turma`
 
 ### T-33 — Selecionar o acabamento por coleção e aplicar a coorte mínima
 
-Criar o fragmento `queries/selecao_turma.sql` (D0 por coleção e acabamento fixado: maior `market_price_usd` não nulo e, em empate, menor `acabamento`) e a regra de coorte da pergunta 3 (cartas com preço em todas as datas da coleção, sem `Code Card`), que exclui a coleção com menos de 10 cartas na coorte, com motivo em `dim_colecao_turma`.
+Criar o fragmento `queries/selecao_turma.sql` (D0 por coleção e acabamento fixado: maior `market_price_usd` não nulo e, em empate, menor `acabamento`) e a regra de coorte da pergunta 3 (cartas com preço em todas as datas da coleção, sem `Code Card`), que tira da pergunta 3 a coleção com menos de 10 cartas na coorte, com o motivo em `motivo_exclusao_p3` de `dim_colecao_turma`, sem tirá-la das perguntas 4 e 5.
 
 **Atende:** RF-27, RF-28.  
 **Dependências:** T-32.  
 **Arquivos:** `src/tcg_pipeline/queries/selecao_turma.sql`, `src/tcg_pipeline/queries/__init__.py`, `src/tcg_pipeline/turma.py`, `tests/turma/test_selecao_turma.py`.  
-**Testes:** `test_selecao_turma_fixa_acabamento_de_maior_preco_em_d0`, `test_selecao_turma_empate_usa_menor_acabamento`, `test_selecao_turma_selado_fica_fora`, `test_selecao_turma_carta_sem_preco_em_d0_sai`, `test_coorte_minima_exclui_colecao_com_menos_de_10_cartas`.  
+**Testes:** `test_selecao_turma_fixa_acabamento_de_maior_preco_em_d0`, `test_selecao_turma_empate_usa_menor_acabamento`, `test_selecao_turma_selado_fica_fora`, `test_selecao_turma_carta_sem_preco_em_d0_sai`, `test_coorte_minima_tira_so_da_pergunta_3_a_colecao_com_menos_de_10_cartas`.  
 **Verificar:** `python -m pytest -q tests/turma/test_selecao_turma.py`.  
-**Pronto quando:** com dois acabamentos de US$ 10 e US$ 12 em D0, só o de US$ 12 é usado; uma coleção com 9 cartas na coorte fica `excluida` com motivo; uma com 10 entra.  
+**Pronto quando:** com dois acabamentos de US$ 10 e US$ 12 em D0, só o de US$ 12 é usado; uma coleção com 9 cartas na coorte tem `motivo_exclusao_p3` preenchido e segue `incluida`; uma com 10 entra na pergunta 3.  
 **Commit:** `feat(T-33): selecionar acabamento e aplicar coorte mínima [RF-27, RF-28]`  
 **Estimativa:** M. **Cortável:** não.
 
