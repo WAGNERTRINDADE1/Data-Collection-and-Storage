@@ -3,7 +3,12 @@ from datetime import date
 import duckdb
 import pytest
 
-from tcg_pipeline.queries import query_pergunta_3, query_pergunta_4_turma
+from tcg_pipeline.queries import (
+    query_coorte_p3_turma,
+    query_pergunta_3,
+    query_pergunta_4_turma,
+    query_pergunta_5,
+)
 from tcg_pipeline.turma import aplicar_coorte_p3
 from tests.turma.test_selecao_turma import (
     colecao_row,
@@ -245,3 +250,121 @@ def test_pergunta_4_turma_nao_usa_a_coorte_da_pergunta_3():
     assert resultado[0]["participacao_percentual"] == pytest.approx(100.0)
     assert resultado[0]["total_cartas_consideradas"] == 9
     assert tabelas_["dim_colecao_turma"].to_pylist()[0]["motivo_exclusao_p3"]
+
+
+# ---------------------------------------------------------------- pergunta 5
+
+DIAS = {d: date(2026, 12, d) for d in range(7, 12)}
+
+
+def fato_usd(group, product, dia, usd, acabamento="Normal"):
+    """PTAX constante de 5,00: o valor em reais é o dólar vezes 5."""
+    return {
+        "data": DIAS[dia],
+        "group_id": group,
+        "product_id": product,
+        "acabamento": acabamento,
+        "market_price_usd": usd,
+        "market_price_brl": None if usd is None else usd * 5.0,
+        "cotacao_aplicada": 5.0,
+        "data_ptax": DIAS[dia],
+        "chave_silver": "k",
+    }
+
+
+def montar_p5(cartas, group=1, raridade="Common"):
+    """cartas: {product_id: {dia: usd}} ou {product_id: (raridade, {dia: usd})}."""
+    linhas, produtos = [], []
+    for product, serie in cartas.items():
+        rar = raridade
+        if isinstance(serie, tuple):
+            rar, serie = serie
+        produtos.append(produto_row(group, product, raridade=rar))
+        linhas += [fato_usd(group, product, dia, usd) for dia, usd in serie.items()]
+    return tabelas(linhas, produtos, [colecao_row(group)])
+
+
+def test_pergunta_5_retorno_e_volatilidade_do_exemplo():
+    tables = montar_p5(
+        {
+            1: {7: 6.00, 8: 6.60, 9: 6.60},
+            2: {7: 4.00, 8: 8.00, 9: 8.00},  # US$ 4 em D0
+            3: {7: 6.00, 8: 6.60, 9: None},  # 2 observações
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_5)
+
+    assert [r["product_id"] for r in resultado] == [1]
+    carta = resultado[0]
+    assert carta["group_id"] == 1 and carta["acabamento"] == "Normal"
+    assert carta["retorno_brl"] == pytest.approx(10.0)
+    assert carta["retornos_diarios"] == 2
+    assert carta["volatilidade_brl"] == pytest.approx(7.0711, abs=1e-3)
+    assert round(carta["volatilidade_brl"], 2) == 7.07
+    assert carta["observacoes"] == 3
+    # valores em dólar para a opção de consulta em USD
+    assert carta["preco_inicial_usd"] == pytest.approx(6.0)
+    assert carta["preco_final_usd"] == pytest.approx(6.6)
+    assert carta["retorno_usd"] == pytest.approx(10.0)
+    assert carta["volatilidade_usd"] == pytest.approx(7.0711, abs=1e-3)
+    # dados para imagem e link
+    assert carta["image_url"] and carta["url"] and carta["nome"]
+    assert carta["sigla"] == "G1"
+
+
+def test_pergunta_5_exclui_carta_de_4_dolares_e_carta_com_2_observacoes():
+    tables = montar_p5(
+        {
+            1: {7: 6.00, 8: 6.60, 9: 6.60},
+            2: {7: 4.00, 8: 8.00, 9: 8.00},
+            3: {7: 6.00, 8: 6.60, 9: None},
+            4: {7: 5.00, 8: 9.00, 9: 9.00},  # exatamente US$ 5: não é "acima"
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_5)
+
+    assert {r["product_id"] for r in resultado} == {1}
+
+
+def test_pergunta_5_nao_atravessa_lacuna_nos_retornos_diarios():
+    tables = montar_p5(
+        {
+            # 07, 09, 10, 11: sem 08/12. Retornos só em 09->10 e 10->11
+            1: {7: 6.0, 9: 9.0, 10: 9.9, 11: 9.9},
+            # 07, 09, 10: 3 observações, mas só 1 retorno diário (09->10)
+            2: {7: 6.0, 9: 9.0, 10: 9.9},
+            # 07, 08, 09 sem lacuna, de controle
+            3: {7: 6.0, 8: 6.6, 9: 7.26},
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_5)
+
+    por_carta = {r["product_id"]: r for r in resultado}
+    assert set(por_carta) == {1, 3}  # a 2 tem só 1 retorno diário
+    assert por_carta[1]["observacoes"] == 4
+    assert por_carta[1]["retornos_diarios"] == 2  # o salto 07->09 não conta
+    assert por_carta[1]["retorno_brl"] == pytest.approx(65.0)  # 9.9 / 6.0 - 1
+    assert por_carta[1]["volatilidade_brl"] == pytest.approx(7.0711, abs=1e-3)
+    assert por_carta[3]["retornos_diarios"] == 2
+
+
+def test_pergunta_5_mantem_code_card():
+    tables = montar_p5(
+        {
+            1: {7: 6.00, 8: 6.60, 9: 6.60},
+            2: ("Code Card", {7: 20.0, 8: 22.0, 9: 22.0}),
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_5)
+
+    assert {r["product_id"] for r in resultado} == {1, 2}
+    # a mesma Code Card fica fora da coorte da pergunta 3
+    con = duckdb.connect(":memory:")
+    for name, table in aplicar_coorte_p3(tables).items():
+        con.register(name, table)
+    assert dict(query_coorte_p3_turma(con).fetchall()) == {1: 1}
+    con.close()

@@ -67,3 +67,11 @@ def query_pergunta_4_turma(
         encoding="utf-8"
     )
     return connection.execute("WITH " + SELECAO_TURMA_SQL + ",\n" + body)
+
+
+def query_pergunta_5(
+    connection: duckdb.DuckDBPyConnection,
+) -> duckdb.DuckDBPyConnection:
+    """Pergunta 5: carta × (retorno, volatilidade); Code Card não é excluída."""
+    body = Path(__file__).with_name("pergunta_5.sql").read_text(encoding="utf-8")
+    return connection.execute("WITH " + SELECAO_TURMA_SQL + ",\n" + body)
