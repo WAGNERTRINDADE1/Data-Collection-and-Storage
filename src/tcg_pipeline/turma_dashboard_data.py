@@ -23,18 +23,6 @@ from tcg_pipeline.queries import (
 DashboardRow = dict[str, Any]
 
 HIGHLIGHT_COLOR = "#c85e45"
-_PALETTE = [
-    "#2f7156",
-    "#c88b2f",
-    "#547d9a",
-    "#7d6b8f",
-    "#83a47b",
-    "#bb806f",
-    "#62766b",
-    "#a0b46c",
-    "#4f9d9d",
-    "#9a6f4f",
-]
 _LAYOUT = {
     "paper_bgcolor": "rgba(0,0,0,0)",
     "plot_bgcolor": "rgba(255,255,255,.45)",
@@ -118,6 +106,43 @@ def rarity_colors(rarities) -> dict[str, str]:
         return (not known, RARITY_ORDER.index(name) if known else 0, name)
 
     return {name: colors[name] for name in sorted(colors, key=order)}
+
+
+STUDENT_GROUP_ID = 24587
+
+
+# 20 cores para as coleções, sem tons de coral (reservado à coleção do aluno).
+_COLLECTION_PALETTE = [
+    "#2f7156", "#4e79a7", "#edc948", "#7b4bb7", "#00b4d8",
+    "#9c755f", "#76b7b2", "#b07aa1", "#1b3a5c", "#a3c14a",
+    "#6c757d", "#c9a227", "#59a14f", "#ff9da7", "#8c1d40",
+    "#3b3b98", "#f28e2b", "#bab0ac", "#547d9a", "#83a47b",
+]
+
+
+def collection_colors(group_ids) -> dict[int, str]:
+    """Uma cor distinta por coleção, em ordem fixa pelo `group_id`.
+
+    A coleção do aluno recebe sempre a cor de destaque. As demais seguem a
+    paleta na ordem crescente de `group_id`; além de 20 coleções, as cores
+    são geradas sem repetir nenhuma. A página calcula o mapa uma vez, com
+    todas as coleções, e o usa nas perguntas 3 e 5.
+    """
+    colors: dict[int, str] = {}
+    used = {HIGHLIGHT_COLOR}
+    extra = 0
+    others = iter(_COLLECTION_PALETTE)
+    for group_id in sorted(set(group_ids)):
+        if group_id == STUDENT_GROUP_ID:
+            colors[group_id] = HIGHLIGHT_COLOR
+            continue
+        color = next(others, None)
+        while color is None or color in used:
+            color = _extra_color(extra)
+            extra += 1
+        used.add(color)
+        colors[group_id] = color
+    return colors
 
 
 def get_turma_database_path() -> Path:
@@ -272,22 +297,25 @@ def _ordered_by_student(rows: list[DashboardRow]) -> list[str]:
     return sorted(student) + others
 
 
-def build_question_3_figure(rows: list[DashboardRow], currency: str = "BRL") -> go.Figure:
+def build_question_3_figure(
+    rows: list[DashboardRow],
+    currency: str = "BRL",
+    colors: dict[int, str] | None = None,
+) -> go.Figure:
     figure = go.Figure()
     siglas = _ordered_by_student(rows)
-    colors = {}
-    palette = iter(_PALETTE * 3)
+    colors = colors or collection_colors(r["group_id"] for r in rows)
     for sigla in siglas:
         group = sorted((r for r in rows if r["sigla"] == sigla), key=lambda r: r["data"])
         is_student = group[0]["e_aluno"]
-        colors[sigla] = HIGHLIGHT_COLOR if is_student else next(palette)
+        color = colors[group[0]["group_id"]]
         figure.add_trace(
             go.Scatter(
                 x=[r["data"] for r in group],
                 y=[r["indice"] for r in group],
                 mode="lines+markers",
                 name=sigla,
-                line={"color": colors[sigla], "width": 5 if is_student else 2},
+                line={"color": color, "width": 5 if is_student else 2},
                 marker={"size": 9 if is_student else 6},
                 opacity=1.0 if is_student else 0.8,
                 customdata=[
@@ -397,16 +425,20 @@ def build_question_4_turma_figure(
     return figure
 
 
-def build_question_5_figure(rows: list[DashboardRow], currency: str = "BRL"):
+def build_question_5_figure(
+    rows: list[DashboardRow],
+    currency: str = "BRL",
+    colors: dict[int, str] | None = None,
+):
     """Dispersão risco × retorno; None quando nenhuma carta atende às regras."""
     if not rows:
         return None
     figure = go.Figure()
-    palette = iter(_PALETTE * 3)
+    colors = colors or collection_colors(r["group_id"] for r in rows)
     for sigla in _ordered_by_student(rows):
         group = [r for r in rows if r["sigla"] == sigla]
         is_student = group[0]["e_aluno"]
-        color = HIGHLIGHT_COLOR if is_student else next(palette)
+        color = colors[group[0]["group_id"]]
         figure.add_trace(
             go.Scatter(
                 x=[r["volatilidade"] for r in group],

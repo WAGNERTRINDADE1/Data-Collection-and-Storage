@@ -15,6 +15,7 @@ from tcg_pipeline.turma_dashboard_data import (
     build_question_3_figure,
     build_question_4_turma_figure,
     build_question_5_figure,
+    collection_colors,
     build_turma_avisos,
     get_turma_database_path,
     get_turma_limites_data,
@@ -60,6 +61,8 @@ finally:
     connection.close()
 
 avisos = build_turma_avisos(limits)
+# Mesma cor por coleção nas perguntas 3 e 5, mesmo que só parte delas apareça.
+colors = collection_colors(c["group_id"] for c in limits["colecoes"])
 
 st.markdown("<small>Turma · coleções com silver publicada</small>", unsafe_allow_html=True)
 st.title("Turma")
@@ -75,7 +78,7 @@ st.caption(
     "coleção. A PTAX (venda) tem base 100 no primeiro dia da janela."
 )
 if question_3:
-    st.plotly_chart(build_question_3_figure(question_3, currency), width="stretch")
+    st.plotly_chart(build_question_3_figure(question_3, currency, colors), width="stretch")
 else:
     st.info("Nenhuma coleção tem a coorte mínima de 10 cartas para esta pergunta.")
 
@@ -99,7 +102,7 @@ st.caption(
     f"amostral dos retornos diários, em {currency}."
 )
 st.caption(avisos["pergunta_5"])
-figure_5 = build_question_5_figure(question_5, currency)
+figure_5 = build_question_5_figure(question_5, currency, colors)
 if figure_5 is None:
     st.info(
         "Nenhuma carta atende às regras da pergunta 5 com os dados atuais "

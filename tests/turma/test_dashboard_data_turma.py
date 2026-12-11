@@ -255,3 +255,91 @@ def test_figura_pergunta_4_turma_usa_cor_distinta_por_raridade_e_legenda_complet
     }
     # a POR segue em destaque nos rótulos
     assert any("<b>POR</b>" in y for t in figura.data for y in t.y)
+
+
+# ------------------------------------- paleta das perguntas 3 e 5 (fix T-41)
+
+TREZE_GRUPOS = [
+    23237, 23381, 23473, 23651, 23821, 24073, 24269,
+    24325, 24380, 24448, 24541, 24587, 24688,
+]
+
+
+def _linhas_p3(grupos, dias=(7, 8, 9)):
+    linhas = []
+    for grupo in grupos:
+        for dia in dias:
+            linhas.append(
+                {
+                    "group_id": grupo,
+                    "sigla": f"C{grupo}" if grupo != 24587 else "POR",
+                    "e_aluno": grupo == 24587,
+                    "data": DIAS[dia],
+                    "valor": 100.0,
+                    "indice": 100.0 + dia,
+                    "ptax_cotacao": 5.0,
+                    "indice_ptax_base_100": 100.0,
+                    "cartas_coorte": 10,
+                }
+            )
+    return linhas
+
+
+def _linhas_p5(grupos):
+    return [
+        {
+            "group_id": grupo,
+            "sigla": f"C{grupo}" if grupo != 24587 else "POR",
+            "e_aluno": grupo == 24587,
+            "nome": f"Carta {grupo}",
+            "image_url": "https://exemplo.invalid/i.jpg",
+            "url": "https://exemplo.invalid/p",
+            "volatilidade": 3.0 + i,
+            "retorno": 1.0 + i,
+        }
+        for i, grupo in enumerate(grupos)
+    ]
+
+
+def test_paleta_perguntas_3_e_5_nao_repete_cor_entre_13_colecoes():
+    from tcg_pipeline.turma_dashboard_data import HIGHLIGHT_COLOR, collection_colors
+
+    cores = collection_colors(TREZE_GRUPOS)
+
+    assert set(cores) == set(TREZE_GRUPOS)
+    assert len(set(cores.values())) == 13  # nenhuma cor repetida
+    assert cores[24587] == HIGHLIGHT_COLOR  # a POR é a única com a cor de destaque
+    assert list(cores.values()).count(HIGHLIGHT_COLOR) == 1
+    assert collection_colors(reversed(TREZE_GRUPOS)) == cores  # ordem fixa por coleção
+    assert len(set(collection_colors(range(1, 21)).values())) == 20
+    assert len(set(collection_colors(range(1, 41)).values())) == 40  # além da paleta
+
+
+def test_figuras_3_e_5_usam_cor_distinta_e_a_mesma_cor_por_colecao():
+    from tcg_pipeline.turma_dashboard_data import collection_colors
+
+    fig3 = build_question_3_figure(_linhas_p3(TREZE_GRUPOS))
+    fig5 = build_question_5_figure(_linhas_p5(TREZE_GRUPOS))
+
+    linhas = {t.name: t.line.color for t in fig3.data if t.name != "PTAX (base 100)"}
+    pontos = {t.name: t.marker.color for t in fig5.data}
+    assert len(linhas) == len(pontos) == 13
+    assert len(set(linhas.values())) == 13 and len(set(pontos.values())) == 13
+    assert linhas == pontos  # a mesma coleção tem a mesma cor nas duas perguntas
+    ptax = next(t for t in fig3.data if t.name == "PTAX (base 100)")
+    assert ptax.line.color not in linhas.values()
+    por = next(t for t in fig3.data if t.name == "POR")
+    assert por.line.width > min(t.line.width for t in fig3.data if t.name.startswith("C"))
+    assert por.line.color == collection_colors(TREZE_GRUPOS)[24587]
+
+
+def test_cor_da_colecao_nao_muda_quando_so_parte_aparece_na_pergunta():
+    from tcg_pipeline.turma_dashboard_data import collection_colors
+
+    todas = collection_colors(TREZE_GRUPOS)
+    fig3 = build_question_3_figure(_linhas_p3(TREZE_GRUPOS), colors=todas)
+    fig5 = build_question_5_figure(_linhas_p5(TREZE_GRUPOS[3:8]), colors=todas)
+
+    linhas = {t.name: t.line.color for t in fig3.data}
+    for traco in fig5.data:
+        assert traco.marker.color == linhas[traco.name]
