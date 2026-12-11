@@ -1,9 +1,14 @@
 """Tabelas da turma: fato, dimensão de produto e dimensão de coleção."""
 
+import os
+import shutil
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from tcg_pipeline.gold import _asof_price_quotes, _latest_closing_quotes
 from tcg_pipeline.queries import query_coorte_p3_turma
@@ -51,6 +56,13 @@ COLECAO_SCHEMA = pa.schema(
         ("motivo_exclusao_p3", pa.string()),
     ]
 )
+
+
+TABLE_SCHEMAS = {
+    "fato_preco_turma": FATO_SCHEMA,
+    "dim_produto_turma": PRODUTO_SCHEMA,
+    "dim_colecao_turma": COLECAO_SCHEMA,
+}
 
 
 @dataclass(frozen=True)
@@ -223,3 +235,88 @@ def _colecao_row(group_id, names, lancamento, own_group_id, datas, situacao, mot
         "cartas_coorte_p3": None,
         "motivo_exclusao_p3": None,
     }
+
+
+OWN_PREFIX = "gold/group_id=24587/turma/"
+
+
+class WriteOutsidePrefixError(ValueError):
+    """Tentativa de gravar fora de `gold/group_id=24587/turma/`."""
+
+
+class OwnPrefixWriter:
+    """Único ponto de escrita no S3 da extensão (RNF-06).
+
+    Só grava sob `gold/group_id=24587/turma/`. Não existe método de remoção
+    nem de cópia, e o cliente não fica exposto.
+    """
+
+    __slots__ = ("_client", "_bucket")
+
+    def __init__(self, client, bucket: str) -> None:
+        self._client = client
+        self._bucket = bucket
+
+    def put(self, key: str, body: bytes) -> None:
+        if (
+            not key.startswith(OWN_PREFIX)
+            or len(key) == len(OWN_PREFIX)
+            or ".." in key.split("/")
+            or "\\" in key
+        ):
+            raise WriteOutsidePrefixError(
+                f"escrita recusada fora de {OWN_PREFIX}: {key!r}"
+            )
+        self._client.put_object(Bucket=self._bucket, Key=key, Body=body)
+
+
+def persist_turma(
+    own_writer: OwnPrefixWriter,
+    tables: dict[str, pa.Table],
+    duckdb_path: str | Path = "turma.duckdb",
+) -> list[str]:
+    """Grava as três tabelas no S3 e cria o `turma.duckdb` por troca atômica.
+
+    O banco novo nasce em arquivo temporário ao lado do definitivo e só
+    substitui o anterior no fim; uma falha antes disso o preserva.
+    """
+    if set(tables) != set(TABLE_SCHEMAS):
+        raise ValueError("A turma exige exatamente as três tabelas da turma")
+    for name, schema in TABLE_SCHEMAS.items():
+        if tables[name].schema != schema:
+            raise ValueError(f"A tabela {name} tem schema inválido")
+    final_path = Path(duckdb_path)
+    if final_path.name == "gold.duckdb":
+        raise ValueError("A fase da turma nunca grava no gold.duckdb")
+
+    final_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_db = final_path.with_name(final_path.name + ".tmp")
+    parquet_dir = Path(tempfile.mkdtemp(prefix="tcg-turma-"))
+    keys: list[str] = []
+    try:
+        temp_db.unlink(missing_ok=True)
+        parquet_paths = {}
+        for name in TABLE_SCHEMAS:
+            parquet_paths[name] = parquet_dir / f"{name}.parquet"
+            pq.write_table(tables[name], parquet_paths[name])
+
+        connection = duckdb.connect(str(temp_db))
+        try:
+            for name, parquet_path in parquet_paths.items():
+                connection.execute(
+                    f'CREATE TABLE "{name}" AS SELECT * FROM read_parquet(?)',
+                    [str(parquet_path)],
+                )
+        finally:
+            connection.close()
+
+        for name, parquet_path in parquet_paths.items():
+            key = f"{OWN_PREFIX}{name}.parquet"
+            own_writer.put(key, parquet_path.read_bytes())
+            keys.append(key)
+
+        os.replace(temp_db, final_path)
+    finally:
+        temp_db.unlink(missing_ok=True)
+        shutil.rmtree(parquet_dir, ignore_errors=True)
+    return keys
