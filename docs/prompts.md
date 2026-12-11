@@ -1,9 +1,5 @@
 # Histórico de prompts CREATE
 
-> RASCUNHO para revisão do aluno. Este arquivo foi montado a partir da conversa
-> com o Claude (chat). Só o aluno sabe o que realmente enviou ao agente: confira
-> cada etapa, corrija onde o texto enviado foi diferente e apague as linhas
-> "Conferir:" e os marcadores [CONFIRMAR] quando terminar.
 
 ## Como este histórico foi produzido
 
@@ -52,7 +48,6 @@ começar. Se faltar informação, pergunte. Pare ao final.
 Prompt enviado: nenhum prompt CREATE. O AGENTS.md foi escrito a partir de um
 texto redigido no chat com o Claude e commitado pelo aluno.
 Resultado: AGENTS.md
-Conferir: se foi assim que aconteceu.
 
 ## 1. Persona
 
@@ -99,7 +94,6 @@ Leia AGENTS.md antes de escrever. Se faltar informação para algum item,
 pergunte antes de inventar. Pare ao final.
 ```
 Resultado: docs/00_persona.md
-Ajustes pedidos depois: [CONFIRMAR]
 Troca de coleção: a coleção foi trocada de BLK (24325) para POR, ME03: Perfect
 Order (24587) por substituição de texto nos arquivos (sed), porque a BLK já
 estava em uso. Os prompts desta etapa foram enviados com a BLK.
@@ -191,7 +185,6 @@ docs/enunciado.md antes de escrever. Se faltar informação, pergunte antes de
 inventar. Pare ao final.
 ```
 Resultado: specs/spec.md (RF-01 a RF-08, RNF-01 e RNF-02)
-Conferir: se o texto enviado dizia POR/24587 (troca feita pelo aluno).
 
 ## 4. Ajuste da spec (RF-09 a RF-12)
 
@@ -202,7 +195,6 @@ depois das 20h UTC, com repetição e espera crescente), RNF-03 (escrita só no
 prefixo group_id=24587); no RF-01, o CDI é consultado numa janela de dias;
 nos RF-03 e RF-04, trocar "a inspeção confirma" por verificações com comando.
 Resultado: specs/spec.md atualizado
-Conferir: texto real enviado.
 
 ## 5. Plano técnico
 
@@ -599,3 +591,415 @@ Prompt enviado (resumo): gerar docs/rastreabilidade.md com uma linha por RF e
 RNF de specs/spec.md e specs/spec_gold.md, sem criar elementos inexistentes,
 confirmando os testes com pytest --collect-only.
 Resultado: docs/rastreabilidade.md
+
+## 46. Decisão de escopo: perguntas 3, 4 por coleção e 5
+
+Contexto: o enunciado exige as cinco perguntas, e o projeto só cobria 1, 2 e 4
+da coleção POR. O desafio da carteira (gold_turma/carteira) foi decidido como
+extra e ficou fora. Antes de escrever a spec foram rodados, no PowerShell e só
+em leitura, dois scripts que listam o lake: raw por group_id (datas e
+arquivos), silver por group_id (tabelas, datas e schema de preco_diario) e o
+conteúdo de gold_turma/. Resultado: 13 coleções com silver no contrato comum,
+série da POR a mais curta (a partir de 07/12), 4 coleções com silver parada
+antes da janela.
+
+## 47. Spec da turma (CREATE)
+
+Prompt enviado:
+```
+## C: Contexto
+
+Você continua no projeto `Data-Collection-and-Storage` (pipeline diário da coleção POR, group_id 24587).
+Leia antes de escrever qualquer coisa: `AGENTS.md`, `specs/spec.md`, `specs/spec_gold.md`, `specs/plan_gold.md`,
+`docs/enunciado.md`, `docs/adr/001..008`, `docs/rastreabilidade.md`.
+
+Situação: o pipeline entrega as perguntas 1, 2 e 4 (só da coleção POR). Faltam as perguntas 3 e 5, e a 4 por coleção.
+O enunciado diz que as cinco perguntas são obrigatórias. O desafio da carteira (`gold_turma/carteira`) é EXTRA e
+fica FORA desta extensão: declare isso na spec.
+
+Fatos do lake (já verificados, somente leitura):
+- Layout: `silver/{colecao|produto|preco_diario|cambio_diario|cdi_diario}/group_id=<id>/...`, contrato comum da turma.
+- 13 coleções têm silver com as cinco tabelas e o contrato mínimo de `preco_diario` (11 colunas, mesmos nomes e tipos
+  da nossa silver; `product_id` e `group_id` int32, `data` date32). Algumas têm colunas extras (ex.: `cadastro_retroativo`,
+  `direct_low_price`): ignorar, selecionar só as colunas do contrato.
+- Datas em `preco_diario` por group_id: 23237=11, 23381=5, 23473=2, 23651=32, 23821=37, 24073=7, 24269=29, 24325=21,
+  24380=7, 24448=4, 24541=20, 24587=3 (a nossa, 07/12 a 09/12 até agora), 24688=13. Séries irregulares, com lacunas.
+- A coleção 23473 termina em 03/12, antes do início da nossa série.
+- Nem todo raw casa com a silver (a 24448 tem silver sem raw). Vale a silver: "só conta o que tem de arquivo lá".
+- Nomes das coleções (para `dim_colecao_turma`), tabela fixa de referência: 23381 TEF, 23473 TWM, 23529 SFA, 23537 SCR,
+  23651 SSP, 23821 PRE, 24073 JTG, 24269 DRI, 24325 BLK, 24326 WHT, 24380 MEG, 24448 PFL, 24541 ASC, 24587 POR,
+  24655 CRI, 24688 PBL, 24722 30C. O group_id 23237 não está nessa lista: use o nome de `silver/colecao` se existir,
+  senão apenas o id. Registre.
+
+## R: Papel
+
+Você é o arquiteto de dados deste projeto e escreve a ESPECIFICAÇÃO (não o código). Siga o mesmo estilo e a mesma
+numeração das specs existentes: continue de RF-22 e RNF-06, cada requisito com critério de aceitação verificável.
+
+## E: Exemplo de resultado esperado
+
+Crie `specs/spec_turma.md` com: Objetivo, Escopo e Fora de escopo, Glossário, Requisitos funcionais (RF-22…),
+Requisitos não funcionais (RNF-06…), Critérios de aceitação por pergunta, Riscos, Perguntas em aberto.
+Crie `docs/adr/009-universo-e-janela-da-turma.md` e `docs/adr/010-leitura-da-silver-dos-pares.md`
+(mesmo formato dos ADRs 001 a 008: contexto, decisão, consequências, alternativas).
+Atualize `docs/rastreabilidade.md` somente adicionando as linhas novas com status "planejado".
+
+## A: Ação, o que a spec deve decidir
+
+1. Universo da turma = coleções que têm `silver/preco_diario` no bucket na data do `rebuild`.
+   Sem lista fixa de coleções além da tabela de nomes. (ADR-009)
+2. Janela comum: começa na primeira data da nossa série (07/12/2026) e vai até a última data disponível.
+   Em cada coleção, "primeiro dia" = primeira data dentro da janela e "último dia" = última data dentro da janela.
+   Coleção sem pelo menos 2 datas na janela é excluída e listada no dashboard como "excluída: motivo". (ADR-009)
+3. Leitura da silver dos pares em modo somente leitura. Proibido gravar, apagar ou sobrescrever qualquer chave fora
+   dos prefixos da coleção 24587. Colunas extras ignoradas. Coleção com schema fora do contrato é excluída e
+   registrada, sem derrubar o rebuild. (ADR-010)
+4. O `rebuild` lê a silver da turma do S3 e materializa tabelas novas em `gold.duckdb` (por exemplo
+   `fato_preco_turma`, `dim_colecao_turma`) e em Parquet em `gold/group_id=24587/`. O dashboard continua lendo só o
+   DuckDB local, sem S3.
+5. Conversão para reais: a mesma regra do ADR-007 (ASOF com cotacao_venda), usando o câmbio da nossa silver para todas
+   as coleções (a PTAX é uma só para todos). Reutilizar a decomposição existente onde fizer sentido.
+6. Só cartas entram nas perguntas 3, 4 e 5 (tipo_produto = carta, ADR-004), exceto onde o enunciado disser o contrário:
+   releia o enunciado e transcreva a regra exata de cada pergunta.
+7. Pergunta 3: valor da coleção no dia em reais (soma do market_price_brl de um exemplar de cada carta), em índice
+   base 100 por coleção, mais a PTAX em base 100 no mesmo gráfico; destacar a coleção do aluno (POR).
+   Definir o tratamento de carta sem preço num dia (a spec deve decidir e justificar; nada inventado na silver).
+8. Pergunta 4 por coleção: participação de cada raridade no valor total no último dia e número de cartas que somam
+   80% do valor. Barras empilhadas a 100% por coleção, com a contagem ao lado.
+9. Pergunta 5: cartas com market_price acima de US$ 5 no primeiro dia da janela; retorno no período contra volatilidade
+   (desvio-padrão dos retornos diários); só entra carta com pelo menos 3 observações na janela. Dispersão risco
+   x retorno, cor por coleção, imagem ao passar o cursor. O dashboard deve avisar que a série é curta.
+10. Aviso de limites do dado no dashboard: janela, coleções excluídas, séries curtas, silver dos colegas não auditada.
+11. Segurança: nenhuma credencial em arquivo versionado nem em log; testes não acessam o S3 real (usar fixtures
+    sintéticas de 2 ou 3 coleções e o MinIO via Testcontainers como já existe, com skip sem Docker).
+12. A extensão não pode alterar o comportamento nem as saídas das perguntas 1, 2 e 4 da coleção POR.
+    Critério de aceitação: os 106 testes atuais continuam passando.
+
+## T: Tom e formato
+
+Português, direto, sem enfeite. Cada RF com ID, descrição em uma frase, critério de aceitação testável.
+Marque como "[PERGUNTA EM ABERTO]" tudo que você não conseguir decidir sozinho, em vez de assumir.
+
+## E: Extras, restrições
+
+- Não escreva código nesta etapa. Só `specs/spec_turma.md`, `docs/adr/009-*.md`, `docs/adr/010-*.md` e a matriz.
+- Não rode `collect`, não grave nada no lake. Se precisar olhar o lake, só leitura, sem imprimir credenciais.
+- Um commit por artefato, formato `tipo(T-xx): descrição [RF-yy]`; para esta etapa use `docs(spec): …`.
+- Ao final, liste em até 10 linhas: o que decidiu, o que ficou em aberto e o que depende de mim.
+- Em seguida PARE. Não gere plano nem tarefas até eu revisar.
+```
+Resultado: specs/spec_turma.md (RF-22 a RF-32, RNF-06 a RNF-10),
+docs/adr/009 e 010, linhas novas em docs/rastreabilidade.md.
+
+## 48. Ajustes da spec da turma
+
+Prompt enviado (resumo literal dos itens):
+```
+Ajustes adicionais na spec_turma (aplicar no mesmo commit das decisões):
+- Escopo, RF-25, RF-31, RNF-07 e RNF-10: trocar "gold.duckdb" pelo par gold.duckdb (existente, intocado)
+  + turma.duckdb (novo, as três tabelas da turma). A contagem de seis tabelas do RF-21 vale só para o gold.duckdb.
+- Pergunta em aberto 8: aceita a sigla MEW e o nome da silver/colecao para o group_id 23237.
+- RF-30: o filtro de US$ 5 usa o preço do acabamento fixado no RF-27, em D0 da própria coleção.
+- RF-32: avisar que a PTAX tem base 100 no primeiro dia da janela, e que coleções que começam depois
+  têm a base 100 numa data posterior.
+```
+Resultado: commit b76dfa5 (spec_turma.md e ADR-010).
+
+## 49. Plano da turma
+
+Prompt enviado:
+```
+Leia specs/spec_turma.md (já com as decisões fechadas), docs/adr/009 e 010 e specs/plan_gold.md.
+Crie specs/plan_turma.md com:
+- arquitetura (diagrama mermaid em texto simples, renderiza no GitHub), com os dois arquivos
+  gold.duckdb (intocado) e turma.duckdb (novo) e o fluxo silver dos pares -> turma.duckdb -> dashboard;
+- módulos novos e contratos: leitor de silver dos pares (somente leitura, poda por data=), construtor das
+  tabelas da turma, queries das perguntas 3, 4 e 5, páginas do dashboard, opção --somente-propria no rebuild;
+- esquema das tabelas novas;
+- estratégia de testes: fixtures sintéticas de 2 a 3 coleções, coleção excluída, schema inválido,
+  moeda diferente de USD, falha total do bucket, e teste de que nada é escrito fora de group_id=24587;
+- riscos e ordem de entrega com marcos, pensando em terminar a implementação até sexta à noite.
+Atualize só as linhas da turma em docs/rastreabilidade.md (continuam "planejado").
+Commit: docs(plan): plano da turma [RF-22..32]. Não escreva código nem tarefas. Em seguida PARE
+e liste em até 10 linhas o que ficou em aberto.
+```
+Resultado: specs/plan_turma.md.
+As decisões do aluno (coorte mínima de 10, desvio amostral, Code Card, falha total com código 3) foram enviadas aqui
+
+## 50. Tarefas da turma (CREATE)
+
+Prompt enviado:
+```
+## C: Contexto
+
+Spec (`specs/spec_turma.md`), ADR-009, ADR-010 e plano (`specs/plan_turma.md`) estão prontos.
+Leia também `specs/tasks_gold.md` para copiar o formato das tarefas (T-13 a T-26 já existem; a numeração continua em T-27).
+
+## R: Papel
+
+Gerente técnico. Quebra o plano em tarefas pequenas, na ordem de entrega, cada uma com um commit.
+
+## E: Decisões a aplicar (primeira tarefa, T-27, só documentação)
+
+- Coorte da pergunta 3: no mínimo 10 cartas; abaixo disso a coleção é excluída, com motivo.
+- Pergunta 5: desvio-padrão amostral (n−1); `Code Card` não é excluído; filtro de US$ 5 no preço do acabamento fixado em D0.
+- Pergunta 4: por coleção, como na tabela do enunciado, com a POR destacada.
+- Coluna `cadastro_retroativo` e demais extras: ignoradas, com aviso nos limites do dado.
+- Moeda diferente de USD em qualquer linha de uma coleção: coleção excluída, com motivo.
+- Rótulo de data: aceitar o de cada coleção, com aviso.
+- Falha total do bucket: `rebuild` termina com código 3, mantém a silver e a gold próprias gravadas e o `turma.duckdb` anterior intacto; `--somente-propria` desliga a fase da turma. A fase da turma é ligada por padrão.
+- Única mudança em teste existente: acrescentar `--somente-propria` à chamada do teste do `rebuild`
+  (`test_rebuild_command_loads_env_builds_silver_then_gold_and_prints_results`). Registrar como exceção ao RNF-07.
+- Tempo do `rebuild`: ler só partições `data=` dentro da janela e registrar o tempo medido.
+- Remover os [PERGUNTA EM ABERTO] resolvidos na spec e nos ADRs.
+
+## A: Ação
+
+Crie `specs/tasks_turma.md`, no mesmo formato de `specs/tasks_gold.md`, com tarefas T-27 em diante:
+- T-27: fechar as decisões acima na spec e nos ADRs (só docs).
+- Depois, em ordem: tabela fixa de nomes e descoberta do universo; janela e exclusões; leitura dos pares em
+  somente leitura com validação de schema e moeda; construção das três tabelas e conversão ASOF; seleção de
+  acabamento por coleção; `rebuild` com a fase da turma, `turma.duckdb`, Parquet em
+  `gold/group_id=24587/turma/` e `--somente-propria`; query da pergunta 3; da pergunta 4 por coleção; da
+  pergunta 5; página do dashboard com `dashboard/estilo.py`; avisos de limites; teste de que nada é escrito
+  fora de `group_id=24587`; teste de regressão (106 testes existentes); README, rastreabilidade (status e evidência) e ATAM com os números reais;
+  `docs/prompts.md` com os prompts desta extensão.
+- Cada tarefa: ID, título, RF/RNF atendidos, dependências, arquivos a criar ou alterar, testes a escrever
+  (nomes), como verificar (comando exato), critério de pronto, mensagem de commit
+  `tipo(T-xx): descrição [RF-yy]`, estimativa (P, M ou G) e se pode ser cortada se o prazo apertar.
+- Marque o caminho crítico e a lista de cortes em ordem de prioridade (o que sai primeiro).
+- Atualize as linhas da turma em `docs/rastreabilidade.md` com o ID da tarefa (status continua "planejado").
+- Commit: `docs(tasks): tarefas da turma [RF-22..32]`.
+
+## T: Tom
+
+Português, direto, tarefas pequenas (cada uma cabe em um commit e em um teste vermelho então verde).
+
+## E: Restrições
+
+- Não implemente nada. Não rode `collect`. Não grave no lake. Nenhuma credencial em arquivo, log ou saída.
+- Em seguida PARE e liste em até 10 linhas o que ficou em aberto.
+```
+Resultado: specs/tasks_turma.md (T-27 a T-50).
+
+
+## 51. T-27: fechar as decisões na spec
+
+Prompt enviado:
+```
+Execute a tarefa T-27 de specs/tasks_turma.md. É só documentação. Aplique as decisões fechadas
+(coorte mínima de 10 cartas só exclui da pergunta 3; desvio amostral; Code Card não excluído na pergunta 5;
+retroativo ignorado com aviso; moeda diferente de USD exclui a coleção; falha total do bucket com código 3
+e --somente-propria; seleção por janela inteira aceita) na spec_turma.md, no ADR-009 e no ADR-010,
+troque o status dos ADRs de "Proposto" para "Aceito", troque o exemplo do RF-28 por 10 cartas
+(R$ 750,00 e R$ 935,00, índice 124,67, PTAX 110) e remova os [PERGUNTA EM ABERTO] resolvidos.
+Commit conforme a tarefa. Pare e mostre o diff resumido.
+```
+Resultado: commit 01d0585.
+
+## 52. T-28 e T-29 (fixtures; universo e nomes)
+
+Prompt enviado:
+```
+Execute as tarefas T-28 e T-29 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: escreva o teste primeiro e confirme que falha, implemente, rode a verificação indicada
+na tarefa e só então faça o commit com a mensagem da tarefa. Não toque em nada fora do escopo delas.
+Nada de leitura nem escrita no bucket real: use as fixtures sintéticas. No fim, mostre para cada tarefa
+os arquivos alterados, o resultado dos testes novos e o resultado da suíte completa (python -m pytest -q).
+Pare e mostre o resultado.
+```
+Resultado: commits adfb192 e a7e3d48.
+
+## 53. T-30 e T-31 (janela; leitura dos pares)
+
+Prompt enviado: o mesmo da etapa 52, trocando as tarefas e exigindo que o
+teste falhe "por um motivo real (não só importação)", com um stub
+NotImplementedError antes da implementação.
+Resultado: commits bd4f201 e 2c7afc7.
+
+## 54. T-32 e T-33 (tabelas e conversão; seleção de acabamento)
+
+Prompt enviado:
+```
+Execute as tarefas T-32 e T-33 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: deixe um stub com NotImplementedError, escreva o teste primeiro e confirme que falha por
+esse motivo, implemente, rode a verificação da tarefa e só então faça o commit com a mensagem da tarefa.
+Atenção na conversão (RF-26 / ADR-007): reutilize a função ASOF que já existe na gold da POR em vez de
+reescrever a lógica; PTAX de fechamento, cotacao_venda, última data menor ou igual à do preço; preço
+nulo em USD gera BRL nulo, nunca zero; sem PTAX anterior, BRL nulo. Guarde cotacao_aplicada e data_ptax.
+Atenção na seleção (RF-27 / ADR-006): acabamento fixado em D0 da PRÓPRIA coleção (primeiro dia dela na
+janela), maior market_price_usd não nulo e, em empate, o menor acabamento em ordem lexicográfica; nada
+posterior a D0 entra nessa escolha. Não toque em nada fora do escopo. Sem bucket real.
+Mostre para cada tarefa os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits 6231ee2 e 9091581.
+
+## 55. T-34 e T-35 (escrita restrita; rebuild com a fase da turma)
+
+Prompt enviado:
+```
+Execute as tarefas T-34 e T-35 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: stub com NotImplementedError, teste primeiro falhando por esse motivo, implementação,
+verificação da tarefa, commit com a mensagem da tarefa. Sem bucket real.
+Segurança (RNF-06, o ponto mais importante): toda escrita no S3 da extensão passa por UMA função que
+recusa, com erro, qualquer chave que não comece com gold/group_id=24587/turma/ — e não existe caminho
+de código que chame put/delete/copy fora dela. Escreva um teste que tenta gravar em outro group_id,
+em outro prefixo (silver/, raw/, gold_turma/) e que tenta apagar, e confirme que todos são recusados e
+que o dublê registra zero chamadas de escrita.
+O turma.duckdb deve ser gravado em arquivo temporário e trocado só no final, para que uma falha no meio
+mantenha o arquivo anterior intacto (RF da falha total, código 3).
+Na T-35 a única mudança em teste existente é acrescentar --somente-propria à chamada do teste do
+rebuild, sem mexer em nenhuma asserção; registre isso no commit.
+Mostre para cada tarefa os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits 006fa22 e 8d1cb04.
+
+## 56. T-36 e T-37 (falha total do bucket; pergunta 3) e alinhamento do plano
+
+Prompt enviado:
+```
+Execute as tarefas T-36 e T-37 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: stub com NotImplementedError, teste primeiro falhando por esse motivo, implementação,
+verificação da tarefa, commit com a mensagem da tarefa. Sem bucket real. Cuidado para o teste não passar
+à toa (use match= nas exceções esperadas).
+T-37 (pergunta 3): valor diário por coleção = soma de market_price_brl de um exemplar de cada carta da
+coorte da pergunta 3 (sem Code Card), índice base 100 no primeiro dia de cada coleção, e PTAX
+(cotacao_venda) base 100 no primeiro dia da janela. O exemplo de referência do RF-28 deve bater
+exatamente (R$ 750,00 e R$ 935,00; índice 124,67; PTAX 110). Coleções excluídas da pergunta 3
+(menos de 10 cartas na coorte) não aparecem na consulta, mas aparecem com o motivo para o dashboard.
+Depois, em um terceiro commit só de documentação, corrija em specs/plan_turma.md o prefixo de escrita
+para gold/group_id=24587/turma/ (docs(plan): alinhar prefixo de escrita [RNF-06]).
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits 4ce3a0d, 96c8131 e 51cb2a9.
+
+## 57. T-38 e T-39 (pergunta 4 por coleção; pergunta 5)
+
+Prompt enviado:
+```
+Execute as tarefas T-38 e T-39 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: stub com NotImplementedError, teste primeiro falhando por esse motivo (use match= nas
+exceções esperadas), implementação, verificação da tarefa, commit com a mensagem da tarefa. Sem bucket real.
+
+T-38 (pergunta 4 por coleção, RF-29):
+- NÃO usar a coorte da pergunta 3. Usar as cartas com raridade informada e preço não nulo no ÚLTIMO dia
+  da coleção na janela, no acabamento fixado em D0, excluindo Code Card.
+- Participação de cada raridade no valor total em BRL (somam 100%) e o menor número de cartas, em ordem
+  decrescente de valor, cujo acumulado alcança 80%. Desempate determinístico: valor desc, depois product_id.
+- Mostrar também quantas cartas ficaram fora por falta de preço ou de raridade.
+- O exemplo do RF-29 (50, 30, 10, 10) deve bater: Rare 50%, Common 50%, 2 cartas para 80%.
+- Teste com duas coleções, e com uma coleção em que o último dia tem carta sem preço.
+
+T-39 (pergunta 5, RF-30):
+- Code Card NÃO é excluído nesta pergunta (o fragmento de seleção só exclui Code Card na coorte da P3 e
+  na P4; confirme isso e escreva um teste que garanta que uma Code Card acima de US$ 5 entra na P5).
+- Entram cartas com market_price_usd acima de US$ 5 no D0 da própria coleção, no acabamento fixado em D0,
+  com pelo menos 3 observações de preço não nulo na janela.
+- Retorno do período = BRL do último dia com preço / BRL do primeiro dia - 1.
+- Retornos diários só entre datas consecutivas de calendário com preço nas duas, sem atravessar lacunas;
+  exigir pelo menos 2 retornos diários; volatilidade = desvio-padrão AMOSTRAL (n-1), em BRL.
+- Disponibilizar também os valores em USD para a opção de consulta em dólar.
+- O exemplo do RF-30 deve bater: só a primeira carta entra, retorno 10%, retornos diários 10% e 0%,
+  volatilidade 7,07%; as outras duas (US$ 4,00 em D0, e a com 2 observações) ficam de fora.
+- Teste de lacuna: uma carta com preço em 07 e 09/12 e sem 08/12 não gera retorno diário que atravesse a lacuna.
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits 19aafac e 9e27672.
+
+## 58. T-40 e T-41 (dados e página do dashboard da turma)
+
+Prompt enviado:
+```
+Execute as tarefas T-40 e T-41 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Para cada uma: stub com NotImplementedError, teste primeiro falhando por esse motivo, implementação,
+verificação da tarefa, commit com a mensagem da tarefa. Sem bucket real, sem credenciais.
+Regras que valem para as duas:
+- O dashboard lê SOMENTE gold.duckdb e turma.duckdb, em modo somente leitura, sem variáveis S3_* e
+  sem boto3. app.py NÃO muda (a página nova fica em dashboard/pages/turma.py, com o estilo copiado
+  em dashboard/estilo.py). As seções 1, 2 e 4 da POR devem continuar iguais.
+- Se turma.duckdb não existir, a página mostra um aviso pedindo o rebuild, sem exceção.
+- Valores em BRL por padrão, com opção de consulta em USD (pergunta 3 mantém a PTAX em base 100;
+  nas perguntas 4 e 5 o USD usa as colunas _usd que as queries já devolvem).
+- Pergunta 3: linhas por coleção (índice base 100) e a PTAX, com a POR destacada.
+- Pergunta 4: barras empilhadas a 100% por coleção, com a contagem de cartas para 80% ao lado e a
+  contagem de cartas fora.
+- Pergunta 5: dispersão risco x retorno, cor por coleção, imagem e link da carta (tooltip ou lista abaixo);
+  se nenhuma carta atender às regras, mostrar o texto explicativo em vez de gráfico vazio.
+- Imagem e link do TCGplayer para as cartas citadas.
+- Teste AppTest que abre a página com um turma.duckdb sintético e confere: sem exceção, as três seções
+  presentes, POR destacada, cada ponto da pergunta 5 com imagem e link, e a página sem turma.duckdb.
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits ea69358 e e5a1551.
+
+## 59. T-42 e T-43 (avisos de limites; teste de escrita restrita)
+
+Prompt enviado:
+```
+Execute as tarefas T-42 e T-43 de specs/tasks_turma.md, nessa ordem, um commit por tarefa.
+Não execute a T-44. Para cada uma: stub com NotImplementedError, teste primeiro falhando por esse
+motivo, implementação, verificação da tarefa, commit com a mensagem da tarefa. Sem bucket real.
+T-42 (RF-32): a página mostra um bloco "Limites do dado da turma" com: a janela e as datas por coleção;
+as coleções excluídas com o motivo; as coleções fora só da pergunta 3 com o motivo; aviso de série
+curta; aviso de que a silver dos colegas não foi auditada; aviso de que o rótulo de data pode diferir
+entre coleções (data=D pode ser o preço de D-1); aviso de que colunas extras, como cadastro_retroativo,
+são ignoradas; aviso de que a PTAX tem base 100 no primeiro dia da janela e que coleções que começam
+depois têm a base 100 numa data posterior. Na pergunta 5, aviso específico de série curta.
+Os textos não podem trazer endpoint, chave nem caminho local.
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits d59141e e b13a382.
+
+## 60. T-45 (regressão) e comandos da T-46
+
+Prompt enviado:
+```
+Execute a tarefa T-45 de specs/tasks_turma.md (um commit, teste primeiro quando a tarefa pedir código).
+Não execute a T-44 nem a T-46. Sem bucket real.
+Depois, sem executar nada: mostre os comandos exatos que eu devo rodar para a T-46 (rebuild real contra o
+lake, escrevendo só em gold/group_id=24587/turma/ e no turma.duckdb local), incluindo como ativar o
+.venv no PowerShell, o valor de --responsavel, e como conferir depois as chaves gravadas e o
+dashboard com `streamlit run`. Não imprima credenciais.
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commit da22344. A T-46 (rebuild real) foi executada pelo aluno no
+PowerShell, não pelo agente, porque grava no bucket e as credenciais ficam no
+.env. Saída: código 0, fase da turma em 2,12 s, 29 partições, 13 coleções,
+4 excluídas (TWM, SSP, DRI, MEG). Evidências: docs/evidencias/turma_rebuild_1.txt
+e turma_rebuild_1_chaves.txt (commits c1faec1 e 9e22e28).
+
+## 61. Revisão visual do dashboard e correção de paletas
+
+Depois de abrir o dashboard (página turma) e exportar três PDFs, a paleta da
+pergunta 4 repetia cores entre raridades.
+Prompt enviado:
+```
+Duas coisas, nesta ordem, um commit para cada.
+1) Correção no dashboard da pergunta 4 (turma): as raridades repetem cor na legenda (por exemplo Uncommon e
+   Black White Rare; Ultra Rare e ACE SPEC Rare). Use uma paleta com cores distintas para todas as raridades
+   que aparecem nos dados, com ordem fixa e estável entre coleções, e legenda completa. Teste primeiro:
+   nenhuma cor repetida entre as raridades de um conjunto sintético com 15 raridades. Commit
+   fix(T-41): paleta distinta na pergunta 4 [RF-31]. Mantenha a POR em destaque e os rótulos como estão.
+2) Execute a tarefa T-47 e a T-48 de specs/tasks_turma.md, um commit por tarefa (não execute a T-44).
+Mostre os arquivos alterados, os testes novos e a suíte completa. Pare e mostre.
+```
+Resultado: commits 897671c, 3a14f14 (README, T-47) e 564149c
+(rastreabilidade, T-48).
+
+## 62. Paletas das perguntas 3 e 5, evidência em UTF-8 e ATAM com números reais
+
+Prompt enviado:
+```
+Três coisas, um commit para cada, nesta ordem. Não execute a T-44.
+1) Paleta das perguntas 3 e 5 (turma): hoje repete cor a partir da 11ª coleção. Use cores distintas, em ordem
+   fixa por coleção (a mesma coleção tem a mesma cor nas duas perguntas), sem repetir até 20 coleções, e
+   mantenha a POR em destaque. Teste primeiro (13 coleções, nenhuma cor repetida).
+   Commit fix(T-41): paleta distinta nas perguntas 3 e 5 [RF-31].
+2) Regrave docs/evidencias/turma_rebuild_1.txt em UTF-8, só a codificação (sem mudar o conteúdo, e sem
+   BOM). Commit docs(T-46): regravar evidência em UTF-8 [RNF-06].
+3) Execute a T-49 (ATAM com os números reais do rebuild de hoje: 9 coleções incluídas, 4 excluídas, 2,12 s,
+   29 partições, janela 07 a 10/12; sensibilidade à janela curta, à silver não auditada, ao rótulo D-1 e
+   ao fix-ptax pendente do dia). Não escreva nada sobre o que ainda não foi medido.
+Mostre os arquivos alterados, os testes e a suíte completa. Pare e mostre.
+```
+Resultado: commits 3992452, e12a36a e e0e1d5e.
