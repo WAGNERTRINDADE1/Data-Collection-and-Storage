@@ -57,3 +57,13 @@ def query_pergunta_3(
     """Pergunta 3: coleção × dia, só coleções com coorte mínima."""
     body = Path(__file__).with_name("pergunta_3.sql").read_text(encoding="utf-8")
     return connection.execute("WITH " + SELECAO_TURMA_SQL + ",\n" + body)
+
+
+def query_pergunta_4_turma(
+    connection: duckdb.DuckDBPyConnection,
+) -> duckdb.DuckDBPyConnection:
+    """Pergunta 4 por coleção: coleção × raridade, sem usar a coorte da P3."""
+    body = Path(__file__).with_name("pergunta_4_turma.sql").read_text(
+        encoding="utf-8"
+    )
+    return connection.execute("WITH " + SELECAO_TURMA_SQL + ",\n" + body)

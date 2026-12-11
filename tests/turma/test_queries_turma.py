@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from tcg_pipeline.queries import query_pergunta_3
+from tcg_pipeline.queries import query_pergunta_3, query_pergunta_4_turma
 from tcg_pipeline.turma import aplicar_coorte_p3
 from tests.turma.test_selecao_turma import (
     colecao_row,
@@ -128,3 +128,120 @@ def test_pergunta_3_marca_a_colecao_do_aluno():
     por_grupo = {r["group_id"]: r["e_aluno"] for r in resultado}
     assert por_grupo == {24587: True, 3: False}
     assert {r["sigla"] for r in resultado} == {"G24587", "G3"}
+
+
+# ---------------------------------------------------------------- pergunta 4
+
+
+def fato_brl(group, product, day, brl, acabamento="Normal"):
+    """Linha de fato com PTAX constante de 5,00: o valor em reais é exato."""
+    return {
+        "data": day,
+        "group_id": group,
+        "product_id": product,
+        "acabamento": acabamento,
+        "market_price_usd": None if brl is None else brl / 5.0,
+        "market_price_brl": brl,
+        "cotacao_aplicada": 5.0,
+        "data_ptax": day,
+        "chave_silver": "k",
+    }
+
+
+def carta_p4(group, product, raridade, d1, d2):
+    return (
+        produto_row(group, product, raridade=raridade),
+        [fato_brl(group, product, D1, d1), fato_brl(group, product, D2, d2)],
+    )
+
+
+def montar_p4(colecoes):
+    """colecoes: {group_id: [(product_id, raridade, brl_d1, brl_d2), ...]}"""
+    linhas, produtos = [], []
+    for group, cartas in colecoes.items():
+        for product, raridade, d1, d2 in cartas:
+            produto, fato_linhas = carta_p4(group, product, raridade, d1, d2)
+            produtos.append(produto)
+            linhas += fato_linhas
+    return tabelas(linhas, produtos, [colecao_row(g) for g in colecoes])
+
+
+def por_colecao(resultado):
+    saida = {}
+    for r in resultado:
+        saida.setdefault(r["group_id"], []).append(r)
+    return saida
+
+
+def test_pergunta_4_turma_participacoes_somam_100_e_contagem_para_80():
+    tables = montar_p4(
+        {
+            1: [
+                (1, "Rare", 50.0, 50.0),
+                (2, "Common", 30.0, 30.0),
+                (3, "Common", 10.0, 10.0),
+                (4, "Common", 10.0, 10.0),
+            ],
+            2: [
+                (1, "Rare", 70.0, 70.0),
+                (2, "Uncommon", 20.0, 20.0),
+                (3, "Common", 10.0, 10.0),
+            ],
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_4_turma)
+
+    grupos = por_colecao(resultado)
+    um = {r["raridade"]: r for r in grupos[1]}
+    assert um["Rare"]["participacao_percentual"] == pytest.approx(50.0)
+    assert um["Common"]["participacao_percentual"] == pytest.approx(50.0)
+    assert um["Rare"]["valor_brl"] == pytest.approx(50.0)
+    assert um["Common"]["cartas_raridade"] == 3
+    assert {r["cartas_necessarias_80"] for r in grupos[1]} == {2}
+    assert {r["total_cartas_consideradas"] for r in grupos[1]} == {4}
+    dois = {r["raridade"]: r for r in grupos[2]}
+    assert dois["Rare"]["participacao_percentual"] == pytest.approx(70.0)
+    assert dois["Uncommon"]["participacao_percentual"] == pytest.approx(20.0)
+    assert {r["cartas_necessarias_80"] for r in grupos[2]} == {2}  # 70 + 20 >= 80
+    for grupo in grupos.values():
+        assert sum(r["participacao_percentual"] for r in grupo) == pytest.approx(100.0)
+    assert {r["sigla"] for r in grupos[1]} == {"G1"}
+
+
+def test_pergunta_4_turma_conta_cartas_fora_e_exclui_code_card():
+    tables = montar_p4(
+        {
+            1: [
+                (1, "Rare", 50.0, 50.0),
+                (2, "Common", 30.0, 30.0),
+                (3, "Code Card", 900.0, 900.0),  # excluída pela regra, não é "fora"
+                (4, "Common", 10.0, None),  # último dia sem preço
+                (5, None, 10.0, 10.0),  # sem raridade
+                (6, "Common", None, 10.0),  # sem preço em D0: sem acabamento fixado
+            ],
+        }
+    )
+
+    resultado, _ = executar(tables, query_pergunta_4_turma)
+
+    assert {r["raridade"] for r in resultado} == {"Rare", "Common"}
+    assert {r["total_cartas_consideradas"] for r in resultado} == {2}
+    assert {r["cartas_fora"] for r in resultado} == {3}
+    total = sum(r["valor_brl"] for r in resultado)
+    assert total == pytest.approx(80.0)  # nem Code Card nem as cartas fora
+    assert {r["cartas_necessarias_80"] for r in resultado} == {2}
+
+
+def test_pergunta_4_turma_nao_usa_a_coorte_da_pergunta_3():
+    # 9 cartas: fora da pergunta 3 (coorte mínima), mas presente na pergunta 4
+    tables = montar_p4(
+        {3: [(p, "Common", 10.0, 10.0) for p in range(1, 10)]}
+    )
+
+    resultado, tabelas_ = executar(tables, query_pergunta_4_turma)
+
+    assert [(r["group_id"], r["raridade"]) for r in resultado] == [(3, "Common")]
+    assert resultado[0]["participacao_percentual"] == pytest.approx(100.0)
+    assert resultado[0]["total_cartas_consideradas"] == 9
+    assert tabelas_["dim_colecao_turma"].to_pylist()[0]["motivo_exclusao_p3"]
