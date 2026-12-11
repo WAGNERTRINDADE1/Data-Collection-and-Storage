@@ -42,6 +42,84 @@ _LAYOUT = {
 }
 
 
+# Ordem fixa das raridades conhecidas: a mesma raridade recebe sempre a mesma
+# cor, em qualquer coleção. As desconhecidas entram depois, em ordem alfabética.
+RARITY_ORDER = [
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Double Rare",
+    "Ultra Rare",
+    "Illustration Rare",
+    "Special Illustration Rare",
+    "Hyper Rare",
+    "Mega Hyper Rare",
+    "ACE SPEC Rare",
+    "Black White Rare",
+    "Shiny Rare",
+    "Radiant Rare",
+    "Amazing Rare",
+    "Promo",
+]
+# 20 cores bem separadas (Tableau 10 e dez complementares).
+_RARITY_PALETTE = [
+    "#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f",
+    "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac",
+    "#1b3a5c", "#8c1d40", "#2d6a4f", "#7b4bb7", "#00b4d8",
+    "#c9a227", "#d1495b", "#6c757d", "#a3c14a", "#e07a5f",
+]
+
+
+def _extra_color(index: int) -> str:
+    """Cor adicional por ângulo áureo, para além da paleta fixa."""
+    hue = (index * 137.508) % 360
+    chroma, lightness = 0.55, 0.5
+    # HSL -> RGB
+    c = (1 - abs(2 * lightness - 1)) * chroma
+    x = c * (1 - abs((hue / 60) % 2 - 1))
+    m = lightness - c / 2
+    sector = int(hue // 60)
+    r, g, b = [(c, x, 0), (x, c, 0), (0, c, x), (0, x, c), (x, 0, c), (c, 0, x)][sector]
+    return "#{:02x}{:02x}{:02x}".format(
+        *(round((value + m) * 255) for value in (r, g, b))
+    )
+
+
+def rarity_colors(rarities) -> dict[str, str]:
+    """Uma cor distinta por raridade, em ordem fixa e estável.
+
+    Cada raridade conhecida tem sempre a mesma cor (pela posição em
+    `RARITY_ORDER`), em qualquer coleção ou subconjunto. As desconhecidas
+    recebem, em ordem alfabética, as cores que sobram da paleta e depois
+    cores geradas, sem repetir nenhuma.
+    """
+    present = set(rarities)
+    colors: dict[str, str] = {}
+    for position, name in enumerate(RARITY_ORDER):
+        if name in present:
+            colors[name] = _RARITY_PALETTE[position]
+    spare = _RARITY_PALETTE[len(RARITY_ORDER):]
+    used = set(colors.values()) | set(_RARITY_PALETTE[: len(RARITY_ORDER)])
+    extra = 0
+    for name in sorted(present - set(RARITY_ORDER)):
+        if spare:
+            color = spare.pop(0)
+        else:
+            color = _extra_color(extra)
+            extra += 1
+            while color in used:
+                color = _extra_color(extra)
+                extra += 1
+        used.add(color)
+        colors[name] = color
+
+    def order(name: str) -> tuple[bool, int, str]:
+        known = name in RARITY_ORDER
+        return (not known, RARITY_ORDER.index(name) if known else 0, name)
+
+    return {name: colors[name] for name in sorted(colors, key=order)}
+
+
 def get_turma_database_path() -> Path:
     configured_path = os.getenv("TURMA_DB_PATH")
     if configured_path:
@@ -270,9 +348,10 @@ def build_question_4_turma_figure(
     siglas = _ordered_by_student(rows)
     groups = {s: [r for r in rows if r["sigla"] == s] for s in siglas}
     labels = {s: _q4_label(g) for s, g in groups.items()}
-    rarities = sorted({r["raridade"] for r in rows})
+    colors = rarity_colors(r["raridade"] for r in rows)
+    rarities = list(colors)
     figure = go.Figure()
-    for index, rarity in enumerate(rarities):
+    for rarity in rarities:
         values, texts, custom = [], [], []
         for sigla in siglas:
             row = next((r for r in groups[sigla] if r["raridade"] == rarity), None)
@@ -293,7 +372,8 @@ def build_question_4_turma_figure(
                 y=[labels[s] for s in siglas],
                 orientation="h",
                 visible=True,
-                marker_color=_PALETTE[index % len(_PALETTE)],
+                marker_color=colors[rarity],
+                showlegend=True,
                 text=texts,
                 textposition="inside",
                 insidetextanchor="middle",
@@ -307,9 +387,10 @@ def build_question_4_turma_figure(
     figure.update_layout(
         **_LAYOUT,
         barmode="stack",
-        height=max(220, 70 + 48 * len(siglas)),
-        margin={"l": 12, "r": 18, "t": 14, "b": 8},
-        legend={"orientation": "h", "y": -0.12, "x": 0},
+        height=max(220, 70 + 48 * len(siglas)) + 26 * -(-len(rarities) // 5),
+        margin={"l": 12, "r": 18, "t": 14, "b": 12 + 26 * -(-len(rarities) // 5)},
+        legend={"orientation": "h", "y": -0.08, "yanchor": "top", "x": 0,
+                "traceorder": "normal"},
         xaxis={"range": [0, 100], "ticksuffix": "%", "title": None},
         yaxis={"autorange": "reversed", "title": None, "showgrid": False},
     )

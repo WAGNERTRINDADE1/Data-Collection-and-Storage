@@ -195,3 +195,63 @@ def test_figura_pergunta_5_cor_por_colecao_e_imagem_no_cursor(banco):
             assert imagem.startswith("https://") and url.startswith("https://") and nome
     assert sum(len(t.x) for t in figura.data) == 29
     assert build_question_5_figure([]) is None
+
+
+# ------------------------------------------------- paleta da pergunta 4 (fix T-41)
+
+QUINZE_RARIDADES = [
+    "Common", "Uncommon", "Rare", "Double Rare", "Ultra Rare",
+    "Illustration Rare", "Special Illustration Rare", "Hyper Rare",
+    "Mega Hyper Rare", "ACE SPEC Rare", "Black White Rare", "Promo",
+    "Shiny Rare", "Radiant Rare", "Amazing Rare",
+]
+
+
+def _linhas_p4(raridades, siglas=("POR", "AAA")):
+    linhas = []
+    for sigla in siglas:
+        for raridade in raridades:
+            linhas.append(
+                {
+                    "sigla": sigla,
+                    "e_aluno": sigla == "POR",
+                    "raridade": raridade,
+                    "participacao_percentual": 100.0 / len(raridades),
+                    "valor": 10.0,
+                    "cartas_raridade": 1,
+                    "cartas_necessarias_80": 3,
+                    "cartas_fora": 0,
+                }
+            )
+    return linhas
+
+
+def test_paleta_pergunta_4_nao_repete_cor_entre_15_raridades():
+    from tcg_pipeline.turma_dashboard_data import rarity_colors
+
+    cores = rarity_colors(QUINZE_RARIDADES)
+
+    assert set(cores) == set(QUINZE_RARIDADES)
+    assert len(set(cores.values())) == 15  # nenhuma cor repetida
+    assert rarity_colors(list(reversed(QUINZE_RARIDADES))) == cores  # ordem estável
+    # a cor de uma raridade não muda se só parte do conjunto aparece
+    assert rarity_colors(["Uncommon", "Black White Rare"])["Uncommon"] == cores["Uncommon"]
+    mais = [f"Raridade nova {i}" for i in range(30)]
+    todas = rarity_colors(QUINZE_RARIDADES + mais)
+    assert len(set(todas.values())) == 45  # mesmo acima do tamanho da paleta
+
+
+def test_figura_pergunta_4_turma_usa_cor_distinta_por_raridade_e_legenda_completa():
+    figura = build_question_4_turma_figure(_linhas_p4(QUINZE_RARIDADES))
+
+    cores = [t.marker.color for t in figura.data]
+    assert len(cores) == 15 and len(set(cores)) == 15
+    assert {t.name for t in figura.data} == set(QUINZE_RARIDADES)
+    assert all(t.showlegend is not False for t in figura.data)
+    # a mesma raridade tem a mesma cor com outro subconjunto de coleções
+    outra = build_question_4_turma_figure(_linhas_p4(QUINZE_RARIDADES, siglas=("ZZZ",)))
+    assert {t.name: t.marker.color for t in outra.data} == {
+        t.name: t.marker.color for t in figura.data
+    }
+    # a POR segue em destaque nos rótulos
+    assert any("<b>POR</b>" in y for t in figura.data for y in t.y)
