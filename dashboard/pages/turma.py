@@ -49,7 +49,7 @@ currency = st.radio(
     options=("BRL", "USD"),
     horizontal=True,
     help="Os percentuais da pergunta 4 não mudam com a moeda; na pergunta 3 "
-    "o índice da coorte é calculado na moeda escolhida e a PTAX segue em base 100.",
+    "o índice do conjunto fixo de cartas é calculado na moeda escolhida e a PTAX segue em base 100.",
 )
 
 try:
@@ -71,16 +71,16 @@ st.caption(
     f"Janela: {limits['data_inicial']:%d/%m/%Y} a {limits['data_final']:%d/%m/%Y}."
 )
 
-st.header("3 · Valor e índice da coorte por coleção")
+st.header("3 · Valor e índice do conjunto fixo de cartas por coleção")
 st.caption(
-    "Soma de um exemplar de cada carta da coorte (cartas com preço em todas as "
+    "Soma de um exemplar de cada carta do conjunto fixo (cartas com preço em todas as "
     "datas da coleção, sem Code Card), com índice base 100 no primeiro dia da "
     "coleção. A PTAX (venda) tem base 100 no primeiro dia da janela."
 )
 if question_3:
     st.plotly_chart(build_question_3_figure(question_3, currency, colors), width="stretch")
 else:
-    st.info("Nenhuma coleção tem a coorte mínima de 10 cartas para esta pergunta.")
+    st.info("Nenhuma coleção tem o mínimo de 10 cartas no conjunto fixo para esta pergunta.")
 
 st.divider()
 st.header("4 · Concentração por raridade, por coleção")

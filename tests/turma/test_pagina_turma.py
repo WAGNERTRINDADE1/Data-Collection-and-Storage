@@ -119,7 +119,7 @@ def test_avisos_turma_mostra_excluida_com_motivo_e_serie_curta(pagina):
     assert "CCC" in texto and "excluída" in texto
     assert "menos de 2 datas na janela" in texto
     assert "BBB" in texto and "fora da pergunta 3" in texto
-    assert "menos de 10 cartas na coorte" in texto
+    assert "menos de 10 cartas no conjunto fixo de cartas" in texto
     assert "POR" in texto and "3 datas na janela" in texto
     assert "07/12/2026 a 09/12/2026" in texto
     assert "Série curta" in texto
@@ -176,3 +176,23 @@ def test_avisos_turma_textos_nao_trazem_endpoint_chave_nem_caminho_local(
     assert "rebuild" in aviso
     for proibido in (str(tmp_path), "C:\\", "\\Users", "ausente"):
         assert proibido not in aviso
+
+
+def _elementos(no):
+    for filho in getattr(no, "children", {}).values():
+        yield filho
+        yield from _elementos(filho)
+
+
+def test_pagina_turma_nao_exibe_o_termo_coorte(pagina):
+    from google.protobuf.json_format import MessageToJson
+
+    app = pagina()
+
+    assert not app.exception
+    # Todo texto exibido: títulos, legendas, avisos, rótulos, ajuda e os
+    # gráficos (títulos de eixo, legenda, dica de hover).
+    exibido = [MessageToJson(el.proto) for el in _elementos(app.main)]
+    assert any("Limites do dado da turma" in t for t in exibido)
+    com_termo = [t[:120] for t in exibido if "coorte" in t.lower()]
+    assert not com_termo, com_termo

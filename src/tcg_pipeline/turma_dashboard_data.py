@@ -237,6 +237,11 @@ def get_turma_limites_data(connection) -> DashboardRow:
     }
 
 
+def _motivo_exibido(motivo: str) -> str:
+    """Troca o termo interno `coorte` pelo texto do dashboard; o dado gravado não muda."""
+    return motivo.replace("na coorte", "no conjunto fixo de cartas")
+
+
 def build_turma_avisos(limits: DashboardRow) -> DashboardRow:
     """Textos do bloco "Limites do dado da turma" (RF-32).
 
@@ -254,7 +259,7 @@ def build_turma_avisos(limits: DashboardRow) -> DashboardRow:
         for e in limits["excluidas"]
     ]
     fora = [
-        f"**{e['sigla']}**: fora da pergunta 3 — {e['motivo']} "
+        f"**{e['sigla']}**: fora da pergunta 3 — {_motivo_exibido(e['motivo'])} "
         "(segue nas perguntas 4 e 5)"
         for e in limits["fora_da_pergunta_3"]
     ]
@@ -322,7 +327,7 @@ def build_question_3_figure(
                     [format_money(r["valor"], currency), r["cartas_coorte"]] for r in group
                 ],
                 hovertemplate=(
-                    "%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<br>Valor da coorte: "
+                    "%{x|%d/%m/%Y}<br>Índice: %{y:.2f}<br>Valor do conjunto fixo: "
                     "%{customdata[0]} (%{customdata[1]} cartas)"
                     "<extra>%{fullData.name}</extra>"
                 ),
@@ -356,7 +361,7 @@ def build_question_3_figure(
         legend={"orientation": "h", "y": 1.14, "x": 0},
         xaxis={"title": None, "showgrid": False, "type": "date", "tickformat": "%d/%m",
                "dtick": 86_400_000, "hoverformat": "%d/%m/%Y"},
-        yaxis={"title": f"Índice da coorte em {currency} (base 100)", "gridcolor": "rgba(128,128,128,.25)"},
+        yaxis={"title": f"Índice do conjunto fixo em {currency} (base 100)", "gridcolor": "rgba(128,128,128,.25)"},
     )
     return figure
 
