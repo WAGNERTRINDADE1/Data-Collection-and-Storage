@@ -2,20 +2,20 @@
 
 Análise de trade-offs de arquitetura para o pipeline de coleta, raw, silver, gold e dashboard da coleção POR, ME03: Perfect Order.
 
-**Estado:** rascunho para revisão do aluno (gate de `AGENTS.md`).
+**Estado:** rascunho para revisão do aluno (gate de `AGENTS.md`). Atualizado na T-49 com os números do `rebuild` real da extensão da turma (`docs/evidencias/turma_rebuild_1.txt`).
 
 **Convenção:** cada afirmação cita o arquivo de origem (RF, RNF, ADR, OBJ ou seção). O que não vem dos documentos do projeto está marcado como **(hipótese)**. A única observação operacional usada é a do item 2 do pedido, chamada aqui de **observação O-1**:
 
 > Execuções agendadas para 21h UTC rodaram entre 05h e 07h UTC do dia seguinte.
 
-**Fontes:** `AGENTS.md`, `docs/00_persona.md`, `docs/01_objetivos_negocio.md`, `docs/enunciado.md`, `specs/spec.md`, `specs/spec_gold.md`, `specs/plan.md`, `specs/plan_gold.md`, `docs/adr/001` a `008` e `README.md` (seção "Lacunas e limites").
+**Fontes:** `AGENTS.md`, `docs/00_persona.md`, `docs/01_objetivos_negocio.md`, `docs/enunciado.md`, `specs/spec.md`, `specs/spec_gold.md`, `specs/plan.md`, `specs/plan_gold.md`, `docs/adr/001` a `010`, `specs/spec_turma.md`, `docs/evidencias/turma_rebuild_1.txt`, `docs/evidencias/turma_rebuild_1_chaves.txt` e `README.md` (seção "Lacunas e limites"). Os números da turma vêm só desses dois arquivos de evidência e do que o aluno informou em 2026-12-11; cada um está identificado onde aparece.
 
 Não há credenciais nem endereços de servidor neste documento.
 
 ## 1. Contexto e direcionadores
 
 - **Persona:** Marina Costa consulta os preços uma vez por dia, quer separar o efeito da carta do efeito do câmbio e não espera previsão nem recomendação (`docs/00_persona.md`).
-- **Objetivos:** OBJ-01 (altas, baixas e decomposição), OBJ-02 (selados contra avulsas), OBJ-04 (concentração por raridade) estão nesta entrega. OBJ-03 e OBJ-05, as perguntas 3 e 5 e a carteira estão fora (`specs/spec_gold.md`, RNF-05).
+- **Objetivos:** OBJ-01 (altas, baixas e decomposição), OBJ-02 (selados contra avulsas), OBJ-04 (concentração por raridade) estão na entrega da POR. OBJ-03, OBJ-04 por coleção e OBJ-05 entram pela extensão da turma, com as perguntas 3, 4 por coleção e 5 (`specs/spec_turma.md`). A carteira continua fora (`specs/spec_turma.md`, "Fora de escopo").
 - **Série curta:** o enunciado fala em cerca de sete semanas de dados. Uma coleta perdida é uma lacuna definitiva: não se interpola nem se inventa preço (RF-05, `AGENTS.md`).
 - **Restrições duras:** raw imutável, salvo a correção de PTAX vazia (RF-04, RF-13); preço ausente é nulo, nunca zero; silver segue o contrato comum da turma (RNF-01); segredos só no `.env` e em Secrets (RNF-02); gravação só sob `group_id=24587`, leitura dos demais permitida (RNF-03).
 
@@ -34,7 +34,7 @@ Prioridade: **A** alta, **M** média, **B** baixa. As prioridades são julgament
 | Correção da conversão cambial | Dia sem PTAX (fim de semana, feriado) | C7: preço de sábado ou feriado | A |
 | Segurança dos segredos | Versionamento e logs | C8: credencial aparece em arquivo ou log | A |
 | Reprodutibilidade com um comando | Reconstrução das camadas | C9: reconstruir silver e gold só a partir do raw | M |
-| Dependência dos colegas | Silvers das outras coleções | C10: um colega para de coletar | B (nesta entrega) |
+| Dependência dos colegas | Silvers das outras coleções | C10: um colega para de coletar | M |
 
 ## 3. Cenários
 
@@ -182,15 +182,19 @@ Cada cenário tem seis partes. "Medida" só traz números que estão nos documen
 
 - **Fonte:** outro aluno da turma.
 - **Estímulo:** a coleta da coleção dele é interrompida, deixando lacunas ou um fim de série antecipado na silver dele.
-- **Artefato:** silvers das demais coleções, perguntas 3 e 5 e placar da carteira (OBJ-03, OBJ-05, ADR-008).
-- **Ambiente:** esta entrega cobre só as perguntas 1, 2 e 4, com leitura somente da silver da própria coleção (RNF-05, `spec_gold.md`).
+- **Artefato:** silvers das demais coleções, `turma.duckdb` e as perguntas 3, 4 por coleção e 5 (`specs/spec_turma.md`, ADR-009, ADR-010).
+- **Ambiente:** a fase da turma do `rebuild` lista `silver/preco_diario/` no bucket, lê só as partições `data=` dentro da janela e só em modo leitura (RF-22, RF-24, RNF-06).
 - **Resposta:**
-  - Impacto nesta entrega: nenhum, porque as perguntas 3 e 5 e a carteira estão fora do escopo (RNF-05).
-  - Em entrega futura, as perguntas 3 e 5 dependem da silver de todas as coleções (ADR-008). O OBJ-03 exige comparar coleções no mesmo período e na mesma base.
-  - A carteira usa a silver da própria coleção e publica em `gold_turma/carteira`, e o placar da turma lê o resultado de todos (ADR-008).
-- **Medida:**
-  - Nesta entrega, nenhuma consulta das perguntas 1, 2 e 4 lê silver de outra coleção.
-  - Regra para comparar coleções com janelas diferentes (janela comum): **(hipótese)**, não definida.
+  - A janela começa na primeira data da POR e vai até a maior data do universo; a coleção com menos de 2 datas na janela é excluída, com motivo, sem derrubar o `rebuild` (RF-23, ADR-009).
+  - A exclusão aparece no dashboard como "excluída: motivo" (RF-32).
+  - Se a listagem do bucket falhar por inteiro, o `rebuild` termina com código 3 e preserva a silver e a gold próprias e o `turma.duckdb` anterior (RF-25, RF-24).
+- **Medida (`rebuild` real de 2026-12-11, `docs/evidencias/turma_rebuild_1.txt`):**
+  - Universo de 13 coleções, das quais 9 incluídas (a POR e 8 coleções dos colegas) e 4 excluídas, todas por "menos de 2 datas na janela": TWM (23473), SSP (23651), DRI (24269) e MEG (24380).
+  - O `rebuild` imprimiu o bloco "Turma gravada:" com as 3 chaves e a lista das 4 exclusões. Nenhuma coleção foi excluída por schema ou por moeda.
+  - Fase da turma: 2,12 s, com 29 partições lidas.
+  - Janela de 07 a 10/12/2026, segundo o aluno; a evidência mostra a silver da POR com `data=2026-12-07` a `data=2026-12-10`.
+  - Três chaves gravadas em `gold/group_id=24587/turma/` (`docs/evidencias/turma_rebuild_1_chaves.txt`, 2026-12-11 03:50:41Z).
+  - Há uma única medição do tempo; não há série de medições.
 
 ## 4. Riscos, pontos de sensibilidade e trade-offs
 
@@ -206,8 +210,9 @@ Cada item cita o ADR ou o RF de origem.
 | R6 | Ponto de sensibilidade | Classificação `carta` ou `selado` é hipótese | ADR-004, RF-06 |
 | R7 | Ponto de sensibilidade | Acabamento fixado em D0 e nulos que zeram o agregado | ADR-006, RF-18, RF-19 |
 | R8 | Trade-off | Conversão pela `cotacao_venda` | ADR-007, RF-15, RF-16 |
-| R9 | Risco | Dependência das silvers dos colegas | ADR-008, RNF-05, OBJ-03, OBJ-05 |
+| R9 | Risco | Dependência das silvers dos colegas | ADR-008, ADR-009, ADR-010, RF-22, RF-23, RF-24, OBJ-03, OBJ-05 |
 | R10 | Risco | Credencial compartilhada da turma | RNF-02, RNF-03, `AGENTS.md` |
+| R11 | Ponto de sensibilidade | Perguntas da turma: janela curta, silver não auditada, rótulo D-1 e PTAX pendente | RF-15, RF-23, RF-24, RF-30, RF-32, ADR-009, ADR-010 |
 
 ### R1 — O agendador atrasa ou descarta execuções (RF-12, RNF-04, O-1)
 
@@ -288,11 +293,15 @@ Cada item cita o ADR ou o RF de origem.
 - **Mitigado:** a cotação aplicada e a data do boletim ficam no fato, e a decomposição reconcilia a variação total (RF-14, RF-16).
 - **Aberto:** o uso de `cotacao_venda` consta como proposta em `spec_gold.md`, embora o ADR-007 esteja "Aceito"; a revisão final é do aluno. A PTAX é referência interbancária, então o valor em reais é aproximação (enunciado, "Limites do dado").
 
-### R9 — Dependência das silvers dos colegas (ADR-008, RNF-05, OBJ-03, OBJ-05)
+### R9 — Dependência das silvers dos colegas (ADR-008, ADR-009, ADR-010, RF-22, RF-23, RF-24, OBJ-03, OBJ-05)
 
-- **Risco:** as perguntas 3 e 5 dependem da silver de todas as coleções. A carteira usa a silver da própria coleção, e o placar da turma lê o resultado de todos (ADR-008).
-- **Mitigado:** nesta entrega nenhuma consulta depende dessas silvers (RNF-05), e a leitura delas é permitida (RNF-03).
-- **Aberto:** o contrato comum garante nomes e tipos, mas não garante cobertura de datas igual entre coleções **(hipótese)**. O tratamento de coleções com lacunas ou com outro fim de série não está especificado.
+- **Risco:** as perguntas 3, 4 por coleção e 5 dependem da silver de todas as coleções do universo, que o `rebuild` lê em cada execução (ADR-009, ADR-010). O resultado muda a cada `rebuild`, conforme o bucket (ADR-009).
+- **Materializado:** no `rebuild` real de 2026-12-11, 4 das 13 coleções do universo (TWM, SSP, DRI e MEG) ficaram fora por terem menos de 2 datas na janela (`docs/evidencias/turma_rebuild_1.txt`). Ficaram 9 incluídas, com a POR.
+- **Mitigado:** a regra de janela e de exclusão com motivo está especificada e testada (RF-23); a leitura é só de listagem e `get_object`, e a escrita só sob `gold/group_id=24587/turma/` (RNF-06, ADR-010); a falha total do bucket termina com código 3 e preserva as saídas (RF-25). No rebuild real, a fase da turma levou 2,12 s para 29 partições.
+- **Aberto:**
+  - O contrato comum garante nomes e tipos, mas não garante cobertura de datas igual entre coleções. Os 4 casos acima são exemplo observado.
+  - A silver dos colegas não é auditada (ver R11).
+  - O tempo da fase da turma foi medido uma vez. Como ele cresce com mais coleções ou mais datas: **(hipótese)**, não medido.
 
 ### R10 — Credencial compartilhada da turma (RNF-02, RNF-03, `AGENTS.md`)
 
@@ -300,16 +309,38 @@ Cada item cita o ADR ou o RF de origem.
 - **Mitigado:** segredos só no `.env` ignorado e em Secrets; nada em código, docs, logs ou testes (RNF-02); o dashboard não recebe credenciais (`plan_gold.md`).
 - **Aberto:** a restrição de gravar só sob `group_id=24587` consta como regra do projeto (RNF-03, `plan.md`). Se ela é imposta por política do servidor ou só pelo código: **(hipótese)**, não verificado. Rotação da chave compartilhada: **(hipótese)**, fora do controle do projeto.
 
+### R11 — Perguntas da turma: janela curta, silver não auditada, rótulo D-1 e PTAX pendente (RF-15, RF-23, RF-24, RF-30, RF-32, ADR-009, ADR-010)
+
+- **Ponto de sensibilidade:** o resultado das perguntas 3, 4 por coleção e 5 depende de quatro condições do dado.
+- **Janela curta (RF-23, RF-30):**
+  - A janela vai de 07 a 10/12/2026 (informada pelo aluno), no máximo 4 datas de calendário. Por construção, uma carta tem no máximo 4 observações e 3 retornos diários na pergunta 5.
+  - A pergunta 5 exige 3 observações e 2 retornos diários (RF-30), então uma coleção com só 2 datas na janela não tem cartas nessa pergunta. A volatilidade vem de poucos retornos, e o dashboard avisa isso (RF-32).
+  - Quantas cartas e coleções passaram nos filtros no rebuild real: não registrado na evidência.
+- **Silver não auditada (RF-24, ADR-010):**
+  - O leitor confere só nomes e tipos das colunas do contrato e a moeda `USD`; os preços são usados como foram publicados (RF-24; `specs/spec_turma.md`, "Fora de escopo").
+  - No rebuild real não houve exclusão por schema nem por moeda; as 4 exclusões foram por datas (`turma_rebuild_1.txt`).
+  - Um preço errado, mas com schema válido, entra nas perguntas sem ser detectado: pela regra do leitor (RF-24). Se ocorreu: não verificado.
+- **Rótulo de data D-1 (RF-32, ADR-009):**
+  - O rótulo de data de cada coleção é aceito como está (RF-32). Na POR, o preço de `data=D` é o da atualização de D-1 (O-1, R2).
+  - Se as demais coleções usam o mesmo rótulo ou outro: **(hipótese)**, não medido. Se diferem, a comparação no mesmo `data=D` mistura preços de dias diferentes.
+- **`fix-ptax` pendente do dia (RF-13, RF-15, RF-26):**
+  - O aluno informou, em 2026-12-11, que o `fix-ptax` do dia estava pendente; esse estado não está registrado em arquivo de evidência.
+  - Enquanto a PTAX do dia está vazia, o ASOF usa o último fechamento anterior (RF-15, C2), para a POR e para todas as coleções da turma, porque a PTAX é uma só (RF-26). Os valores em reais e os índices do último dia usam essa cotação anterior.
+  - Depois do `fix-ptax` e de um novo `rebuild`, esses valores passam a usar a PTAX do próprio dia (RF-13, RF-15). O tamanho da diferença: não medido.
+
 ## 5. Resumo do que fica aberto
 
 1. O horário real de execução (O-1) diverge do especificado (RF-12). É preciso decidir entre ajustar o cron e a especificação, ou documentar apenas a regra de rotulagem (R1, R2).
 2. Não há detecção nem alerta para execução perdida ou PTAX vazia (R1, R3).
 3. O `gold.duckdb` pode ficar desatualizado em relação ao lake (R4).
 4. Os ADR-002, ADR-004 e ADR-006 e as hipóteses de `spec_gold.md` dependem de revisão do aluno antes de virarem regra (R5, R6, R7).
-5. Cobertura de datas das silvers dos colegas é incerta, o que afeta entregas futuras (R9).
+5. A cobertura de datas das silvers dos colegas é desigual: 4 de 13 coleções ficaram fora da janela no rebuild real (R9).
+6. O `fix-ptax` do dia estava pendente em 2026-12-11, segundo o aluno; os valores em reais do último dia usam a PTAX anterior até a correção e um novo `rebuild` (R11).
+7. A silver dos colegas não é auditada, e o rótulo de data de cada coleção não foi conferido (R11).
 
 ## 6. Hipóteses deste documento
 
 - As prioridades da árvore de utilidade.
 - Tudo o que está marcado como **(hipótese)** nos cenários C1 a C10 e nos riscos R1 a R10.
+- O que o aluno informou em 2026-12-11 e não está em arquivo de evidência: a janela de 07 a 10/12, a contagem de 9 coleções incluídas e a pendência do `fix-ptax` do dia.
 - A leitura de que as execuções de 05h–07h UTC do dia X+1 gravam `data=X+1` com preço da atualização de X. Ela decorre da observação O-1 e de RNF-04, mas a data efetiva das chaves dessas execuções não foi conferida nos objetos.
