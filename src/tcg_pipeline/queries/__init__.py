@@ -49,3 +49,11 @@ def query_coorte_p3_turma(
         + " SELECT group_id, COUNT(*) AS cartas FROM coorte_p3"
         " GROUP BY group_id ORDER BY group_id"
     )
+
+
+def query_pergunta_3(
+    connection: duckdb.DuckDBPyConnection,
+) -> duckdb.DuckDBPyConnection:
+    """Pergunta 3: coleção × dia, só coleções com coorte mínima."""
+    body = Path(__file__).with_name("pergunta_3.sql").read_text(encoding="utf-8")
+    return connection.execute("WITH " + SELECAO_TURMA_SQL + ",\n" + body)
