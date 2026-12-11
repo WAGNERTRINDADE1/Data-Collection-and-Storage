@@ -1,0 +1,191 @@
+"""Tabelas da turma: fato, dimensão de produto e dimensão de coleção."""
+
+from dataclasses import dataclass
+
+import pyarrow as pa
+
+from tcg_pipeline.gold import _asof_price_quotes, _latest_closing_quotes
+from tcg_pipeline.turma_reader import Exclusion, PeerData, Window
+
+FATO_SCHEMA = pa.schema(
+    [
+        ("data", pa.date32()),
+        ("group_id", pa.int64()),
+        ("product_id", pa.int64()),
+        ("acabamento", pa.string()),
+        ("market_price_usd", pa.float64()),
+        ("market_price_brl", pa.float64()),
+        ("cotacao_aplicada", pa.float64()),
+        ("data_ptax", pa.date32()),
+        ("chave_silver", pa.string()),
+    ]
+)
+PRODUTO_SCHEMA = pa.schema(
+    [
+        ("group_id", pa.int64()),
+        ("product_id", pa.int64()),
+        ("nome", pa.string()),
+        ("tipo_produto", pa.string()),
+        ("raridade", pa.string()),
+        ("numero", pa.string()),
+        ("image_url", pa.string()),
+        ("url", pa.string()),
+    ]
+)
+COLECAO_SCHEMA = pa.schema(
+    [
+        ("group_id", pa.int64()),
+        ("sigla", pa.string()),
+        ("nome", pa.string()),
+        ("data_lancamento", pa.date32()),
+        ("e_aluno", pa.bool_()),
+        ("datas_na_janela", pa.int32()),
+        ("situacao", pa.string()),
+        ("motivo_exclusao", pa.string()),
+        ("cartas_coorte_p3", pa.int32()),
+        ("motivo_exclusao_p3", pa.string()),
+    ]
+)
+
+
+@dataclass(frozen=True)
+class OwnData:
+    """Silver desta coleção: a leitura de preços e a `cambio_diario`."""
+
+    peer: PeerData
+    cambio_diario: list[dict]
+
+
+def _fato_rows(window, peers, produtos_carta, own_data):
+    rows = []
+    for peer in peers:
+        chaves = peer.chaves_silver
+        for row in peer.preco_diario.to_pylist():
+            if not window.start <= row["data"] <= window.end:
+                continue
+            if (peer.group_id, row["product_id"]) not in produtos_carta:
+                continue
+            rows.append(
+                {
+                    "data": row["data"],
+                    "group_id": peer.group_id,
+                    "product_id": row["product_id"],
+                    "acabamento": row["acabamento"],
+                    "market_price_usd": row["market_price"],
+                    "chave_silver": chaves.get(row["data"]),
+                }
+            )
+    rows.sort(
+        key=lambda r: (r["group_id"], r["product_id"], r["acabamento"], r["data"])
+    )
+
+    keys = [(r["data"], r["group_id"], r["product_id"], r["acabamento"]) for r in rows]
+    if len(keys) != len(set(keys)):
+        raise ValueError("Silver da turma tem preço duplicado por carta/dia/acabamento")
+
+    # Mesma regra do ADR-007, reaproveitando o ASOF da gold desta coleção.
+    quote_dates, quotes_by_date = _latest_closing_quotes(own_data.cambio_diario)
+    quotes = _asof_price_quotes(rows, quote_dates, quotes_by_date)
+    for row, (rate, quote_date) in zip(rows, quotes, strict=True):
+        price = row["market_price_usd"]
+        row["cotacao_aplicada"] = rate
+        row["data_ptax"] = quote_date
+        row["market_price_brl"] = (
+            price * rate if price is not None and rate is not None else None
+        )
+    return rows
+
+
+def build_turma_tables(
+    window: Window,
+    peers: list[PeerData],
+    exclusions: list[Exclusion],
+    own_data: OwnData,
+    names: dict[int, dict],
+    datas_na_janela: dict[int, int] | None = None,
+    own_group_id: int = 24587,
+) -> dict[str, pa.Table]:
+    produto_rows = []
+    for peer in peers:
+        for row in peer.produto.to_pylist():
+            if row["tipo_produto"] != "carta":
+                continue
+            produto_rows.append(
+                {
+                    "group_id": peer.group_id,
+                    "product_id": row["product_id"],
+                    "nome": row["nome"],
+                    "tipo_produto": row["tipo_produto"],
+                    "raridade": row["raridade"],
+                    "numero": row["numero"],
+                    "image_url": row["image_url"],
+                    "url": row["url"],
+                }
+            )
+    produto_rows.sort(key=lambda r: (r["group_id"], r["product_id"]))
+    cartas = {(r["group_id"], r["product_id"]) for r in produto_rows}
+    if len(cartas) != len(produto_rows):
+        raise ValueError("Silver da turma tem produto duplicado")
+
+    fato_rows = _fato_rows(window, peers, cartas, own_data)
+
+    datas = datas_na_janela or {}
+    colecao_rows = []
+    for peer in peers:
+        lancamento = {
+            r["group_id"]: r["data_lancamento"] for r in peer.colecao.to_pylist()
+        }.get(peer.group_id)
+        colecao_rows.append(
+            _colecao_row(
+                peer.group_id,
+                names,
+                lancamento,
+                own_group_id,
+                datas.get(
+                    peer.group_id,
+                    len({r["data"] for r in peer.preco_diario.to_pylist()
+                         if window.start <= r["data"] <= window.end}),
+                ),
+                "incluida",
+                None,
+            )
+        )
+    for exclusion in exclusions:
+        colecao_rows.append(
+            _colecao_row(
+                exclusion.group_id,
+                names,
+                None,
+                own_group_id,
+                datas.get(exclusion.group_id, 0),
+                "excluida",
+                exclusion.motivo,
+            )
+        )
+    colecao_rows.sort(key=lambda r: r["group_id"])
+
+    return {
+        "fato_preco_turma": pa.Table.from_pylist(fato_rows, schema=FATO_SCHEMA),
+        "dim_produto_turma": pa.Table.from_pylist(
+            produto_rows, schema=PRODUTO_SCHEMA
+        ),
+        "dim_colecao_turma": pa.Table.from_pylist(
+            colecao_rows, schema=COLECAO_SCHEMA
+        ),
+    }
+
+
+def _colecao_row(group_id, names, lancamento, own_group_id, datas, situacao, motivo):
+    nome = names.get(group_id, {})
+    return {
+        "group_id": group_id,
+        "sigla": nome.get("sigla", str(group_id)),
+        "nome": nome.get("nome", str(group_id)),
+        "data_lancamento": lancamento,
+        "e_aluno": group_id == own_group_id,
+        "datas_na_janela": datas,
+        "situacao": situacao,
+        "motivo_exclusao": motivo,
+        "cartas_coorte_p3": None,
+        "motivo_exclusao_p3": None,
+    }

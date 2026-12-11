@@ -3,7 +3,7 @@
 import io
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 import pyarrow as pa
@@ -142,6 +142,8 @@ class PeerData:
     preco_diario: pa.Table
     produto: pa.Table
     colecao: pa.Table
+    # chave do Parquet lido de cada data, para a coluna chave_silver
+    chaves_silver: dict[date, str] = field(default_factory=dict)
 
 
 class _SchemaError(Exception):
@@ -191,6 +193,10 @@ def _read_peer(s3, bucket: str, group_id: int, window: Window):
     if len(set(partitions)) < 2:
         return Exclusion(group_id, MOTIVO_POUCAS_DATAS)
 
+    partitions = sorted(set(partitions))
+    chaves = {
+        date.fromisoformat(_PRECO_KEY.match(key)["data"]): key for key in partitions
+    }
     preco = pa.concat_tables(
         [_read_table(s3, bucket, key, _PRECO_DIARIO_SCHEMA) for key in partitions]
     )
@@ -207,4 +213,4 @@ def _read_peer(s3, bucket: str, group_id: int, window: Window):
         colecao = _read_table(s3, bucket, colecao_keys[0], _COLECAO_SCHEMA)
     else:
         colecao = _COLECAO_SCHEMA.empty_table()
-    return PeerData(group_id, preco, produto, colecao)
+    return PeerData(group_id, preco, produto, colecao, chaves)
