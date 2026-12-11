@@ -3,7 +3,7 @@ INFO: rejection_counts table=produto count=0
 INFO: rejection_counts table=preco_diario count=0
 INFO: rejection_counts table=cambio_diario count=0
 INFO: rejection_counts table=cdi_diario count=0
-INFO: Fase da turma: 2.12 s, partições lidas=29, coleções=13
+INFO: Fase da turma: 2.12 s, partiÃ§Ãµes lidas=29, coleÃ§Ãµes=13
 Silver gravadas:
   silver/colecao/group_id=24587/colecao.parquet
   silver/produto/group_id=24587/produto.parquet
@@ -24,7 +24,7 @@ Turma gravada:
   gold/group_id=24587/turma/fato_preco_turma.parquet
   gold/group_id=24587/turma/dim_produto_turma.parquet
   gold/group_id=24587/turma/dim_colecao_turma.parquet
-Coleções excluídas da turma:
+ColeÃ§Ãµes excluÃ­das da turma:
   23473 TWM: menos de 2 datas na janela
   23651 SSP: menos de 2 datas na janela
   24269 DRI: menos de 2 datas na janela
