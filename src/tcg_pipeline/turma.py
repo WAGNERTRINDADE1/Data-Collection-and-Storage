@@ -2,10 +2,15 @@
 
 from dataclasses import dataclass
 
+import duckdb
 import pyarrow as pa
 
 from tcg_pipeline.gold import _asof_price_quotes, _latest_closing_quotes
+from tcg_pipeline.queries import query_coorte_p3_turma
 from tcg_pipeline.turma_reader import Exclusion, PeerData, Window
+
+MINIMO_COORTE_P3 = 10
+MOTIVO_COORTE_P3 = f"menos de {MINIMO_COORTE_P3} cartas na coorte"
 
 FATO_SCHEMA = pa.schema(
     [
@@ -164,7 +169,7 @@ def build_turma_tables(
         )
     colecao_rows.sort(key=lambda r: r["group_id"])
 
-    return {
+    return aplicar_coorte_p3({
         "fato_preco_turma": pa.Table.from_pylist(fato_rows, schema=FATO_SCHEMA),
         "dim_produto_turma": pa.Table.from_pylist(
             produto_rows, schema=PRODUTO_SCHEMA
@@ -172,6 +177,35 @@ def build_turma_tables(
         "dim_colecao_turma": pa.Table.from_pylist(
             colecao_rows, schema=COLECAO_SCHEMA
         ),
+    })
+
+
+def aplicar_coorte_p3(tables: dict[str, pa.Table]) -> dict[str, pa.Table]:
+    """Preenche a coorte da pergunta 3 em `dim_colecao_turma`.
+
+    A coleção com menos de 10 cartas na coorte sai só da pergunta 3: a
+    situação não muda e ela segue nas perguntas 4 e 5.
+    """
+    connection = duckdb.connect(":memory:")
+    try:
+        for name in ("fato_preco_turma", "dim_produto_turma"):
+            connection.register(name, tables[name])
+        cartas = dict(query_coorte_p3_turma(connection).fetchall())
+    finally:
+        connection.close()
+
+    rows = []
+    for row in tables["dim_colecao_turma"].to_pylist():
+        if row["situacao"] == "incluida":
+            total = int(cartas.get(row["group_id"], 0))
+            row["cartas_coorte_p3"] = total
+            row["motivo_exclusao_p3"] = (
+                MOTIVO_COORTE_P3 if total < MINIMO_COORTE_P3 else None
+            )
+        rows.append(row)
+    return {
+        **tables,
+        "dim_colecao_turma": pa.Table.from_pylist(rows, schema=COLECAO_SCHEMA),
     }
 
 

@@ -22,3 +22,30 @@ def query_pergunta_4(
 ) -> duckdb.DuckDBPyConnection:
     query_path = Path(__file__).with_name("pergunta_4.sql")
     return connection.execute(query_path.read_text(encoding="utf-8"))
+SELECAO_TURMA_SQL = Path(__file__).with_name("selecao_turma.sql").read_text(
+    encoding="utf-8"
+)
+
+
+def query_selecao_turma(
+    connection: duckdb.DuckDBPyConnection,
+) -> duckdb.DuckDBPyConnection:
+    """Acabamento fixado por carta: (group_id, product_id, acabamento)."""
+    return connection.execute(
+        "WITH "
+        + SELECAO_TURMA_SQL
+        + " SELECT group_id, product_id, acabamento FROM acabamento_fixo"
+        " ORDER BY group_id, product_id"
+    )
+
+
+def query_coorte_p3_turma(
+    connection: duckdb.DuckDBPyConnection,
+) -> duckdb.DuckDBPyConnection:
+    """Cartas na coorte da pergunta 3 por coleção: (group_id, cartas)."""
+    return connection.execute(
+        "WITH "
+        + SELECAO_TURMA_SQL
+        + " SELECT group_id, COUNT(*) AS cartas FROM coorte_p3"
+        " GROUP BY group_id ORDER BY group_id"
+    )
