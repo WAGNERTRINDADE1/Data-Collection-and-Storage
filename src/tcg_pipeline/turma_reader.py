@@ -6,10 +6,19 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+import pyarrow as pa
 import pyarrow.parquet as pq
+
+from tcg_pipeline.silver import (
+    _COLECAO_SCHEMA,
+    _PRECO_DIARIO_SCHEMA,
+    _PRODUTO_SCHEMA,
+)
 
 LOGGER = logging.getLogger(__name__)
 MOTIVO_POUCAS_DATAS = "menos de 2 datas na janela"
+MOTIVO_SCHEMA = "schema fora do contrato"
+MOTIVO_MOEDA = "moeda diferente de USD"
 PRECO_DIARIO_PREFIX = "silver/preco_diario/"
 _PRECO_KEY = re.compile(
     r"^silver/preco_diario/group_id=(?P<group>\d+)/data=(?P<data>\d{4}-\d{2}-\d{2})/"
@@ -125,3 +134,77 @@ def select_collections(universe, window: Window):
         else:
             included[group_id] = CollectionDays(dates=inside)
     return included, exclusions
+
+
+@dataclass(frozen=True)
+class PeerData:
+    group_id: int
+    preco_diario: pa.Table
+    produto: pa.Table
+    colecao: pa.Table
+
+
+class _SchemaError(Exception):
+    pass
+
+
+def _contract_table(body: bytes, schema: pa.Schema) -> pa.Table:
+    """Seleciona as colunas do contrato; ausente ou de outro tipo é erro."""
+    table = pq.read_table(io.BytesIO(body))
+    for field in schema:
+        if field.name not in table.schema.names:
+            raise _SchemaError(field.name)
+        if table.schema.field(field.name).type != field.type:
+            raise _SchemaError(field.name)
+    return table.select(schema.names)
+
+
+def _read_table(s3, bucket: str, key: str, schema: pa.Schema) -> pa.Table:
+    body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    return _contract_table(body, schema)
+
+
+def read_peer(s3, bucket: str, group_id: int, window: Window):
+    """Lê uma coleção dos pares (só listar e ler) ou devolve a exclusão."""
+    try:
+        return _read_peer(s3, bucket, group_id, window)
+    except _SchemaError:
+        return Exclusion(group_id, MOTIVO_SCHEMA)
+    except Exception as exc:
+        # Só o tipo do erro: a mensagem pode trazer endpoint e chaves.
+        LOGGER.warning(
+            "Leitura da coleção %s falhou (%s).", group_id, type(exc).__name__
+        )
+        return Exclusion(group_id, f"erro de leitura ({type(exc).__name__})")
+
+
+def _read_peer(s3, bucket: str, group_id: int, window: Window):
+    prefix = f"silver/preco_diario/group_id={group_id}/"
+    partitions = []
+    for key in _list_keys(s3, bucket, prefix):
+        match = _PRECO_KEY.match(key)
+        if match is None:
+            continue
+        day = date.fromisoformat(match["data"])
+        if window.start <= day <= window.end:
+            partitions.append(key)
+    if len(set(partitions)) < 2:
+        return Exclusion(group_id, MOTIVO_POUCAS_DATAS)
+
+    preco = pa.concat_tables(
+        [_read_table(s3, bucket, key, _PRECO_DIARIO_SCHEMA) for key in partitions]
+    )
+    if any(moeda != "USD" for moeda in preco.column("moeda").to_pylist()):
+        return Exclusion(group_id, MOTIVO_MOEDA)
+
+    produto_keys = list(_list_keys(s3, bucket, f"silver/produto/group_id={group_id}/"))
+    if not produto_keys:
+        raise _SchemaError("produto")
+    produto = _read_table(s3, bucket, produto_keys[0], _PRODUTO_SCHEMA)
+
+    colecao_keys = list(_list_keys(s3, bucket, f"silver/colecao/group_id={group_id}/"))
+    if colecao_keys:
+        colecao = _read_table(s3, bucket, colecao_keys[0], _COLECAO_SCHEMA)
+    else:
+        colecao = _COLECAO_SCHEMA.empty_table()
+    return PeerData(group_id, preco, produto, colecao)
