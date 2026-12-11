@@ -1,0 +1,4 @@
+Chaves em gold/group_id=24587/turma/ apos o rebuild real:
+  gold/group_id=24587/turma/dim_colecao_turma.parquet  3503 bytes  2026-12-11 03:50:41Z
+  gold/group_id=24587/turma/dim_produto_turma.parquet  107765 bytes  2026-12-11 03:50:41Z
+  gold/group_id=24587/turma/fato_preco_turma.parquet  73258 bytes  2026-12-11 03:50:41Z
