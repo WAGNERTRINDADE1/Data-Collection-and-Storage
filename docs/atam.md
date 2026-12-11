@@ -190,7 +190,7 @@ Cada cenário tem seis partes. "Medida" só traz números que estão nos documen
   - Se a listagem do bucket falhar por inteiro, o `rebuild` termina com código 3 e preserva a silver e a gold próprias e o `turma.duckdb` anterior (RF-25, RF-24).
 - **Medida (`rebuild` real de 2026-12-11, `docs/evidencias/turma_rebuild_1.txt`):**
   - Universo de 13 coleções, das quais 9 incluídas (a POR e 8 coleções dos colegas) e 4 excluídas, todas por "menos de 2 datas na janela": TWM (23473), SSP (23651), DRI (24269) e MEG (24380).
-  - O `rebuild` imprimiu o bloco "Turma gravada:" com as 3 chaves e a lista das 4 exclusões. Nenhuma coleção foi excluída por schema ou por moeda.
+  - O `rebuild` terminou com código de saída 0 e imprimiu o bloco "Turma gravada:" com as 3 chaves e a lista das 4 exclusões. Nenhuma coleção foi excluída por schema ou por moeda.
   - Fase da turma: 2,12 s, com 29 partições lidas.
   - Janela de 07 a 10/12/2026, segundo o aluno; a evidência mostra a silver da POR com `data=2026-12-07` a `data=2026-12-10`.
   - Três chaves gravadas em `gold/group_id=24587/turma/` (`docs/evidencias/turma_rebuild_1_chaves.txt`, 2026-12-11 03:50:41Z).
