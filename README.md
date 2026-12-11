@@ -16,6 +16,13 @@ O dashboard apresenta:
 - **Pergunta 4:** participação do valor por raridade e concentração necessária
 	para alcançar 80% do valor.
 
+A extensão da turma acrescenta, em uma página própria do dashboard (`turma`),
+as perguntas que comparam as coleções da turma: **pergunta 3** (valor e índice
+base 100 de cada coleção, com a PTAX), **pergunta 4 por coleção** (concentração
+por raridade em cada coleção) e **pergunta 5** (risco × retorno das cartas). Ela
+lê, só em modo leitura, a `silver/` das coleções dos colegas e grava os
+resultados em `turma.duckdb`, um arquivo local separado do `gold.duckdb`.
+
 ## Pré-requisitos e instalação
 
 - Python 3.12 (a versão usada pelo workflow agendado).
@@ -68,7 +75,9 @@ fornecidos pelo professor:
 `GROUP_ID` aparece no `.env.example` apenas como informação: o código não lê
 essa variável, e o grupo `24587` é fixo nos módulos. Não inclua o `.env` no Git. O
 dashboard usa `gold.duckdb` na raiz por padrão; `GOLD_DB_PATH` pode apontar para
-outro arquivo local quando necessário.
+outro arquivo local quando necessário. A página `turma` usa `turma.duckdb` na
+raiz por padrão; `TURMA_DB_PATH` pode apontar para outro arquivo. Os dois
+arquivos `.duckdb` estão no `.gitignore`.
 
 ## Execução local
 
@@ -90,11 +99,39 @@ ativado e o `.env` configurado. O `rebuild` requer acesso ao S3.
 	 python -m tcg_pipeline.cli rebuild --responsavel "Seu Nome Completo"
 	 ```
 
+	 Por padrão o `rebuild` executa também a **fase da turma**, depois da silver
+	 e da gold da coleção POR: lista `silver/preco_diario/` no bucket, lê só as
+	 partições `data=` dentro da janela, monta as três tabelas da turma e as
+	 grava em `turma.duckdb` (troca atômica de arquivo) e em Parquet em
+	 `gold/group_id=24587/turma/`. Os dados dos colegas só são lidos; toda
+	 escrita fica sob `group_id=24587`, e o `gold.duckdb` não é alterado pela
+	 fase da turma. O comando imprime o bloco "Turma gravada:" com as chaves e
+	 as coleções excluídas, com o motivo, e registra no log o tempo da fase.
+
+	 Para reconstruir só a coleção POR, como antes da extensão, e sem listar nem
+	 ler nenhuma coleção dos colegas:
+
+	 ```bash
+	 python -m tcg_pipeline.cli rebuild --responsavel "Seu Nome Completo" --somente-propria
+	 ```
+
+	 Se a listagem do bucket falhar por inteiro na fase da turma, o `rebuild`
+	 termina com **código 3**: a silver e a gold próprias já gravadas e o
+	 `turma.duckdb` anterior são mantidos. A mensagem de erro não traz endpoint
+	 nem credenciais. Num `rebuild` real de 2026-12-11, a fase da turma levou
+	 2,12 s, leu 29 partições de 13 coleções e excluiu 4 por terem menos de 2
+	 datas na janela (`docs/evidencias/turma_rebuild_1.txt`).
+
 3. Inicie o dashboard:
 
 	 ```bash
 	 streamlit run dashboard/app.py
 	 ```
+
+	 O dashboard lê só `gold.duckdb` e `turma.duckdb`, em modo leitura, sem
+	 acessar o S3 nem usar credenciais. A página da turma (`dashboard/pages/turma.py`)
+	 aparece no menu lateral; sem `turma.duckdb`, ela pede para rodar o
+	 `rebuild`. O `app.py` e as perguntas 1, 2 e 4 da POR não mudam.
 
 4. Execute os testes:
 
@@ -139,19 +176,29 @@ nenhum valor de credencial deve ser armazenado neste README ou no repositório.
 - Os preços representam o mercado dos EUA em dólar, sem frete nem taxas. A PTAX
 	é uma aproximação do câmbio aplicado. Coletas antes das 20h UTC podem refletir
 	preços do dia anterior.
+- **Turma:** a janela comum começa na primeira data da POR (2026-12-07) e vai
+	até a maior data do universo; a coleção com menos de 2 datas na janela é
+	excluída, e a com menos de 10 cartas na coorte sai só da pergunta 3. As
+	séries são curtas e a silver dos colegas não foi auditada: só se confere o
+	contrato de colunas e a moeda (`USD`). O rótulo de data de cada coleção é
+	aceito como está e pode diferir entre coleções. Colunas extras, como
+	`cadastro_retroativo`, são ignoradas. A PTAX tem base 100 no primeiro dia da
+	janela, então as coleções que começam depois têm a base 100 numa data
+	posterior. O dashboard exibe esses avisos na página `turma`.
 
 ## Documentação
 
 - Persona: [docs/00_persona.md](docs/00_persona.md)
 - Objetivos de negócio: [docs/01_objetivos_negocio.md](docs/01_objetivos_negocio.md)
-- Especificações: [specs/spec.md](specs/spec.md) e [specs/spec_gold.md](specs/spec_gold.md)
-- Planos: [specs/plan.md](specs/plan.md) e [specs/plan_gold.md](specs/plan_gold.md)
-- Tarefas: [specs/tasks.md](specs/tasks.md) e [specs/tasks_gold.md](specs/tasks_gold.md)
-- Decisões de arquitetura (ADR-001 a ADR-008): [docs/adr/](docs/adr/)
+- Especificações: [specs/spec.md](specs/spec.md), [specs/spec_gold.md](specs/spec_gold.md) e [specs/spec_turma.md](specs/spec_turma.md)
+- Planos: [specs/plan.md](specs/plan.md), [specs/plan_gold.md](specs/plan_gold.md) e [specs/plan_turma.md](specs/plan_turma.md)
+- Tarefas: [specs/tasks.md](specs/tasks.md), [specs/tasks_gold.md](specs/tasks_gold.md) e [specs/tasks_turma.md](specs/tasks_turma.md)
+- Decisões de arquitetura (ADR-001 a ADR-010): [docs/adr/](docs/adr/)
 - Análise de atributos de qualidade (ATAM): [docs/atam.md](docs/atam.md)
 - Prompts usados no projeto: [docs/prompts.md](docs/prompts.md)
 
 ## Escopo
 
-Esta entrega inclui as perguntas 1, 2 e 4. As perguntas 3 e 5 e a carteira não
-fazem parte do escopo atual.
+Esta entrega inclui as perguntas 1, 2 e 4 da coleção POR e, na extensão da
+turma, as perguntas 3, 4 por coleção e 5. A carteira não faz parte do escopo
+atual.
