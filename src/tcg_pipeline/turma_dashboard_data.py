@@ -134,6 +134,59 @@ def get_turma_limites_data(connection) -> DashboardRow:
     }
 
 
+def build_turma_avisos(limits: DashboardRow) -> DashboardRow:
+    """Textos do bloco "Limites do dado da turma" (RF-32).
+
+    Só usa dados já lidos do `turma.duckdb`: nada de endpoint, chave ou
+    caminho local.
+    """
+    first, last = limits["data_inicial"], limits["data_final"]
+    days = (last - first).days + 1
+    colecoes = [
+        f"**{c['sigla']}** · {c['nome']}: {c['datas_na_janela']} datas na janela"
+        for c in limits["colecoes"]
+    ]
+    excluidas = [
+        f"**{e['sigla']}**: excluída da turma — {e['motivo']}"
+        for e in limits["excluidas"]
+    ]
+    fora = [
+        f"**{e['sigla']}**: fora da pergunta 3 — {e['motivo']} "
+        "(segue nas perguntas 4 e 5)"
+        for e in limits["fora_da_pergunta_3"]
+    ]
+    return {
+        "janela": (
+            f"Janela comum: {first:%d/%m/%Y} a {last:%d/%m/%Y} "
+            f"({days} dias de calendário)."
+        ),
+        "colecoes": colecoes,
+        "excluidas": excluidas,
+        "fora_pergunta_3": fora,
+        "avisos": [
+            f"Série curta: a janela tem só {days} dias; retornos e "
+            "volatilidades de poucas datas são pouco informativos.",
+            "A silver dos colegas não foi auditada: os preços são usados como "
+            "foram publicados, só com a conferência do contrato de colunas e "
+            "da moeda.",
+            "O rótulo de data de cada coleção foi aceito como está e pode "
+            "diferir entre coleções: o preço de data=D pode ser o da "
+            "atualização de D-1.",
+            "Colunas extras na silver dos colegas, como cadastro_retroativo, "
+            "são ignoradas.",
+            "A PTAX tem base 100 no primeiro dia da janela "
+            f"({first:%d/%m/%Y}); as coleções que começam depois têm a base "
+            "100 numa data posterior e, nessa data, a PTAX já pode estar "
+            "diferente de 100.",
+        ],
+        "pergunta_5": (
+            "Série curta na pergunta 5: poucas observações por carta (mínimo "
+            "de 3) e retornos diários só entre datas consecutivas de "
+            "calendário; trate os resultados como indicativos."
+        ),
+    }
+
+
 def _ordered_by_student(rows: list[DashboardRow]) -> list[str]:
     """Siglas com a coleção do aluno primeiro, as demais em ordem alfabética."""
     student = {r["sigla"] for r in rows if r["e_aluno"]}

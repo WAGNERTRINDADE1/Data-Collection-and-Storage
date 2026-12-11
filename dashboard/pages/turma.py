@@ -15,12 +15,12 @@ from tcg_pipeline.turma_dashboard_data import (
     build_question_3_figure,
     build_question_4_turma_figure,
     build_question_5_figure,
+    build_turma_avisos,
     get_turma_database_path,
     get_turma_limites_data,
     get_turma_pergunta_3_data,
     get_turma_pergunta_4_data,
     get_turma_pergunta_5_data,
-    missing_turma_message,
     open_turma_database,
 )
 
@@ -36,7 +36,11 @@ try:
     connection = open_turma_database(database_path)
 except FileNotFoundError:
     st.title("Turma")
-    st.warning(missing_turma_message(database_path))
+    # Sem o caminho local: só a orientação.
+    st.warning(
+        "Não encontrei o banco da turma. Rode "
+        "`python -m tcg_pipeline.cli rebuild --responsavel ...` e tente novamente."
+    )
     st.stop()
 
 currency = st.radio(
@@ -54,6 +58,8 @@ try:
     limits = get_turma_limites_data(connection)
 finally:
     connection.close()
+
+avisos = build_turma_avisos(limits)
 
 st.markdown("<small>Turma · coleções com silver publicada</small>", unsafe_allow_html=True)
 st.title("Turma")
@@ -92,6 +98,7 @@ st.caption(
     "observações e 2 ou mais retornos diários. Volatilidade: desvio-padrão "
     f"amostral dos retornos diários, em {currency}."
 )
+st.caption(avisos["pergunta_5"])
 figure_5 = build_question_5_figure(question_5, currency)
 if figure_5 is None:
     st.info(
@@ -122,3 +129,17 @@ else:
                 "Página": st.column_config.LinkColumn("Página", display_text="TCGplayer"),
             },
         )
+
+st.divider()
+st.header("Limites do dado da turma")
+st.write(avisos["janela"])
+for titulo, linhas in (
+    ("Datas por coleção", avisos["colecoes"]),
+    ("Coleções excluídas da turma", avisos["excluidas"]),
+    ("Coleções fora só da pergunta 3", avisos["fora_pergunta_3"]),
+):
+    if linhas:
+        st.markdown(f"**{titulo}**")
+        st.markdown("\n".join(f"- {linha}" for linha in linhas))
+for aviso in avisos["avisos"]:
+    st.write(aviso)

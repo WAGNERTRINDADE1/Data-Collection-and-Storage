@@ -94,3 +94,85 @@ def test_dashboard_turma_sem_banco_mostra_orientacao(monkeypatch, tmp_path):
     avisos = " ".join(w.value for w in app.warning)
     assert "rebuild" in avisos
     assert not app.get("plotly_chart")
+
+
+# ------------------------------------------------------------------ avisos (T-42)
+
+
+def _textos(app):
+    elementos = (
+        list(app.markdown) + list(app.caption) + list(app.info)
+        + list(app.warning) + list(app.header) + list(app.subheader)
+        + list(app.text) + list(app.title)
+    )
+    return "\n".join(
+        str(el.value) for el in elementos if not str(el.value).startswith("<style>")
+    )
+
+
+def test_avisos_turma_mostra_excluida_com_motivo_e_serie_curta(pagina):
+    app = pagina()
+
+    assert not app.exception
+    texto = _textos(app)
+    assert "Limites do dado da turma" in texto
+    assert "CCC" in texto and "excluída" in texto
+    assert "menos de 2 datas na janela" in texto
+    assert "BBB" in texto and "fora da pergunta 3" in texto
+    assert "menos de 10 cartas na coorte" in texto
+    assert "POR" in texto and "3 datas na janela" in texto
+    assert "07/12/2026 a 09/12/2026" in texto
+    assert "Série curta" in texto
+
+
+def test_avisos_turma_mostra_silver_nao_auditada_rotulo_de_data_e_base_da_ptax(pagina):
+    texto = _textos(pagina())
+
+    assert "silver dos colegas não foi auditada" in texto
+    assert "rótulo de data" in texto and "pode diferir entre coleções" in texto
+    assert "data=D" in texto and "D-1" in texto
+    assert "base 100 no primeiro dia da janela" in texto
+    assert "começam depois" in texto and "base 100 numa data posterior" in texto
+
+
+def test_avisos_turma_avisa_colunas_extras_ignoradas(pagina):
+    texto = _textos(pagina())
+
+    assert "cadastro_retroativo" in texto
+    assert "ignoradas" in texto
+
+
+def test_avisos_turma_pergunta_5_sem_cartas_nao_mostra_grafico_vazio(
+    monkeypatch, tmp_path
+):
+    caminho = turma_duckdb_sintetico(tmp_path / "turma.duckdb", com_cartas_p5=False)
+    monkeypatch.setenv("TURMA_DB_PATH", str(caminho))
+
+    app = AppTest.from_file(str(PAGINA), default_timeout=60).run()
+
+    assert not app.exception
+    assert len(_graficos(app)) == 2  # só as perguntas 3 e 4: nada de gráfico vazio
+    texto = _textos(app)
+    assert "Nenhuma carta atende às regras da pergunta 5" in texto
+    assert "Série curta na pergunta 5" in texto
+
+
+def test_avisos_turma_textos_nao_trazem_endpoint_chave_nem_caminho_local(
+    pagina, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("S3_ENDPOINT", "https://endpoint.secreto:9000")
+    monkeypatch.setenv("S3_ACCESS_KEY", "AKIAFAKEACCESSKEY")
+    app = pagina()
+    texto = _textos(app)
+
+    for proibido in (str(tmp_path), "C:\\", "\\Users", "/Users", ".duckdb",
+                     "endpoint", "AKIA", "S3_", "secreto"):
+        assert proibido not in texto
+
+    sem_banco = AppTest.from_file(str(PAGINA), default_timeout=60)
+    monkeypatch.setenv("TURMA_DB_PATH", str(tmp_path / "ausente.duckdb"))
+    sem_banco.run()
+    aviso = _textos(sem_banco)
+    assert "rebuild" in aviso
+    for proibido in (str(tmp_path), "C:\\", "\\Users", "ausente"):
+        assert proibido not in aviso
