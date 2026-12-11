@@ -19,7 +19,7 @@ from .clients.bcb import (
     BancoCentralHTTPError,
 )
 from .clients.tcgcsv import TCGCSVClient, TCGCSVHTTPError
-from .gold import build_gold, persist_gold
+from .gold import _SILVER_KEYS, _read_parquet, _rows, build_gold, persist_gold
 from .raw import (
     PtaxCorrectionStatus,
     RawObjectConflictError,
@@ -28,6 +28,18 @@ from .raw import (
     replace_empty_ptax_if_corrected,
 )
 from .silver import build_silver
+from .turma import OwnData, OwnPrefixWriter, build_turma_tables, persist_turma
+from .turma_nomes import resolve_nome
+from .turma_reader import (
+    Exclusion,
+    ReadOnlyS3,
+    TurmaReadError,
+    compute_window,
+    list_universe,
+    read_colecao,
+    read_peer,
+    select_collections,
+)
 
 
 GROUP_ID = 24587
@@ -284,7 +296,75 @@ def _fix_ptax(cotacao_date: date) -> int:
     return 0
 
 
-def _rebuild_silver(responsavel: str) -> int:
+def _run_turma_phase(
+    s3_client, bucket: str, duckdb_path: str | Path = "turma.duckdb"
+) -> tuple[list[str], list[tuple[int, str, str]]]:
+    """Lê os pares (só leitura), monta as tabelas e grava sob `turma/`."""
+    reader = ReadOnlyS3(s3_client)
+    universe = list_universe(reader, bucket)
+    window = compute_window(universe, GROUP_ID)
+    included, exclusions = select_collections(universe, window)
+
+    peers = []
+    for group_id in included:
+        result = read_peer(reader, bucket, group_id, window)
+        if isinstance(result, Exclusion):
+            exclusions.append(result)
+        else:
+            peers.append(result)
+    own = next((peer for peer in peers if peer.group_id == GROUP_ID), None)
+    if own is None:
+        raise TurmaReadError("a própria coleção não pôde ser lida na janela")
+
+    cambio_table = _read_parquet(
+        reader, bucket=bucket, key=_SILVER_KEYS["cambio_diario"]
+    )
+    cambio_rows = _rows(
+        cambio_table,
+        table_name="cambio_diario",
+        columns=(
+            "data",
+            "cotacao_compra",
+            "cotacao_venda",
+            "data_hora_cotacao",
+            "boletim",
+            "chave_raw",
+        ),
+    )
+
+    names = {}
+    for peer in peers:
+        linhas = peer.colecao.to_pylist()
+        names[peer.group_id] = resolve_nome(
+            peer.group_id, linhas[0] if linhas else None
+        )
+    for exclusion in exclusions:
+        names[exclusion.group_id] = resolve_nome(
+            exclusion.group_id, read_colecao(reader, bucket, exclusion.group_id)
+        )
+    datas = {
+        group_id: sum(window.start <= d <= window.end for d in days)
+        for group_id, days in universe.items()
+    }
+
+    tables = build_turma_tables(
+        window,
+        peers,
+        sorted(exclusions, key=lambda e: e.group_id),
+        OwnData(peer=own, cambio_diario=cambio_rows),
+        names,
+        datas_na_janela=datas,
+        own_group_id=GROUP_ID,
+    )
+    keys = persist_turma(OwnPrefixWriter(s3_client, bucket), tables, duckdb_path)
+    excluded = [
+        (e.group_id, names[e.group_id]["sigla"], e.motivo)
+        for e in sorted(exclusions, key=lambda e: e.group_id)
+    ]
+    return keys, excluded
+
+
+def _rebuild_silver(responsavel: str, somente_propria: bool = False) -> int:
     try:
         s3_client, bucket = _create_s3_client()
     except ValueError as error:
@@ -309,6 +389,18 @@ def _rebuild_silver(responsavel: str) -> int:
                 print(f"  {key}")
         else:
             print("  nenhuma")
+
+    if somente_propria:
+        return 0
+
+    turma_keys, turma_exclusions = _run_turma_phase(s3_client, bucket)
+    print("Turma gravada:")
+    for key in turma_keys:
+        print(f"  {key}")
+    if turma_exclusions:
+        print("Coleções excluídas da turma:")
+        for group_id, sigla, motivo in turma_exclusions:
+            print(f"  {group_id} {sigla}: {motivo}")
     return 0
 
 
@@ -322,6 +414,7 @@ def _build_parser() -> argparse.ArgumentParser:
     fix_ptax_parser.add_argument("--date", required=True, type=_parse_iso_date)
     rebuild_parser = subparsers.add_parser("rebuild")
     rebuild_parser.add_argument("--responsavel", required=True)
+    rebuild_parser.add_argument("--somente-propria", action="store_true")
     return parser
 
 
@@ -341,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
             level=logging.INFO,
             format="%(levelname)s: %(message)s",
         )
-        return _rebuild_silver(args.responsavel)
+        return _rebuild_silver(args.responsavel, args.somente_propria)
 
     collection_date = args.date if args.date is not None else utc_today()
     tcgcsv_client = TCGCSVClient(timeout=HTTP_TIMEOUT_SECONDS)

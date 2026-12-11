@@ -370,7 +370,7 @@ def test_rebuild_command_loads_env_builds_silver_then_gold_and_prints_results(
     with caplog.at_level(
         logging.INFO, logger="src.tcg_pipeline.quarantine"
     ):
-        exit_code = main(["rebuild", "--responsavel", "Turma"])
+        exit_code = main(["rebuild", "--responsavel", "Turma", "--somente-propria"])
 
     assert exit_code == 0
     assert dotenv_calls == [(cli.DOTENV_PATH, False)]
