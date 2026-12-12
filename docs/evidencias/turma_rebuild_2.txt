@@ -1,0 +1,24 @@
+﻿Silver gravadas:
+  silver/colecao/group_id=24587/colecao.parquet
+  silver/produto/group_id=24587/produto.parquet
+  silver/preco_diario/group_id=24587/data=2026-12-07/preco.parquet
+  silver/preco_diario/group_id=24587/data=2026-12-08/preco.parquet
+  silver/preco_diario/group_id=24587/data=2026-12-09/preco.parquet
+  silver/preco_diario/group_id=24587/data=2026-12-10/preco.parquet
+  silver/preco_diario/group_id=24587/data=2026-12-11/preco.parquet
+  silver/cambio_diario/group_id=24587/cambio.parquet
+  silver/cdi_diario/group_id=24587/cdi.parquet
+Gold gravadas:
+  gold/group_id=24587/fato_preco_diario.parquet
+  gold/group_id=24587/fato_cambio_diario.parquet
+  gold/group_id=24587/dim_produto.parquet
+  gold/group_id=24587/dim_colecao.parquet
+  gold/group_id=24587/dim_data.parquet
+  gold/group_id=24587/dim_acabamento.parquet
+Turma gravada:
+  gold/group_id=24587/turma/fato_preco_turma.parquet
+  gold/group_id=24587/turma/dim_produto_turma.parquet
+  gold/group_id=24587/turma/dim_colecao_turma.parquet
+Coleþ§es excluÝdas da turma:
+  23473 TWM: menos de 2 datas na janela
+  24380 MEG: menos de 2 datas na janela
